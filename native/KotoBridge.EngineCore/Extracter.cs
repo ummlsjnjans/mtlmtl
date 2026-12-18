@@ -16,11 +16,14 @@ namespace KotoBridge.EngineCore
         // on extraction, the input script provides the strings of each file with `GetStrings()` (no args), 
         // that's why it needs to be reloaded at each iteration. while `WritePatched` can be stateless.
         private readonly IScript _textScript;
+        private readonly bool _exportProjectFiles;
+        public List<string> Errors { get; } = new();
 
-        public Extracter(IScriptCollection inputCollection, IScriptCollection textCollection)
+        public Extracter(IScriptCollection inputCollection, IScriptCollection textCollection, bool exportProjectFiles = false)
         {
             _inputCollection = inputCollection;
             _textCollection = textCollection;
+            _exportProjectFiles = exportProjectFiles;
             _textScript = _textCollection.GetTemporaryScript();
         }
 
@@ -50,7 +53,9 @@ namespace KotoBridge.EngineCore
 
             var inputScript = inputCollection is null
                 ? _inputCollection.GetTemporaryScript()
-                : FolderScriptCollection.GetTemporaryScriptByExtension(Path.GetExtension(inputScriptName));
+                : !string.IsNullOrEmpty(inputCollection.Format)
+                    ? FolderScriptCollection.GetTemporaryScriptByFormat(inputCollection.Format)
+                    : FolderScriptCollection.GetTemporaryScriptByExtension(Path.GetExtension(inputScriptName));
 
             inputScript.Load(inputLocation);
             if (inputScript is StructuredScriptData structured && structured.SupportsStructuredData)
@@ -58,7 +63,9 @@ namespace KotoBridge.EngineCore
                 structured.TryExportStructuredData(textLocation, inputLocation);
                 return;
             }
-            else if (inputCollection is not null && Path.GetExtension(inputScriptName) != inputCollection.Extension)
+            else if (inputCollection is not null &&
+                     !string.Equals(inputCollection.Format, "Yuris", StringComparison.OrdinalIgnoreCase) &&
+                     Path.GetExtension(inputScriptName) != inputCollection.Extension)
                 return;
 
             List<ScriptString> strings = inputScript.GetStrings().ToList();
@@ -103,13 +110,14 @@ namespace KotoBridge.EngineCore
                 }
                 catch (Exception ex)
                 {
+                    Errors.Add(inputScriptName + ": " + ex.Message);
                     Console.Error.Write("Error when parsing " + inputScriptName + " : " + ex);
                 }
             }
 
             // Engine-specific project files are exported through an optional
             // collection capability. The extractor remains unaware of them.
-            if (_inputCollection is IScriptCollectionProjectExporter projectExporter)
+            if (_exportProjectFiles && _inputCollection is IScriptCollectionProjectExporter projectExporter)
             {
                 projectExporter.ExportProjectFiles(_textCollection.Name);
             }
