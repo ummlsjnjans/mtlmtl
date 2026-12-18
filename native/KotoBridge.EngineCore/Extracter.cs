@@ -64,7 +64,7 @@ namespace KotoBridge.EngineCore
                 return;
             }
             else if (inputCollection is not null &&
-                     !string.Equals(inputCollection.Format, "Yuris", StringComparison.OrdinalIgnoreCase) &&
+                     string.IsNullOrEmpty(inputCollection.Format) &&
                      Path.GetExtension(inputScriptName) != inputCollection.Extension)
                 return;
 
