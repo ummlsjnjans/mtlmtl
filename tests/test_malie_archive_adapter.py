@@ -193,8 +193,6 @@ def test_rejects_encrypted_archive_before_creating_partial_translation(tmp_path:
 
 
 def test_profile_fingerprint_diagnostic_scope_is_explicit():
-    root = Path("unused")
-    assert root.name == "unused"
     # The user-facing report must distinguish a narrow marker miss from a
     # definitive archive-format rejection and disclose skipped raw-EXEC tests.
     from kotobridge.engines.malie import _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE
