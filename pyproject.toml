@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kotobridge"
-version = "0.3.13"
+version = "0.3.14"
 description = "A free-first, open-source visual-novel translation and patching workbench."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,3 +28,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+kotobridge = ["data/*.json"]
