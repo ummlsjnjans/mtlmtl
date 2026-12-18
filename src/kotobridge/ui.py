@@ -653,6 +653,7 @@ class MainWindow(QMainWindow):
         self._apply_filter()
 
     def _refresh_file_tree(self):
+        self.file_tree.blockSignals(True)
         self.file_tree.clear()
         all_item = QTreeWidgetItem(self.file_tree, [f"All files  ({len(self.project.entries):,})"])
         all_item.setData(0, Qt.ItemDataRole.UserRole, ("all", ""))
@@ -664,7 +665,7 @@ class MainWindow(QMainWindow):
 
         folder_nodes: dict[str, QTreeWidgetItem] = {}
         for relative, count in sorted(counts.items(), key=lambda item: item[0].casefold()):
-            parts = PurePosixPath(relative).parts
+            parts = PurePosixPath(relative).parts or (relative,)
             parent = all_item
             prefix: list[str] = []
             for part in parts[:-1]:
@@ -679,6 +680,8 @@ class MainWindow(QMainWindow):
             leaf.setData(0, Qt.ItemDataRole.UserRole, ("file", relative))
         self.file_tree.expandToDepth(1)
         self.file_tree.setCurrentItem(all_item)
+        self._file_filter = None
+        self.file_tree.blockSignals(False)
 
     def _file_selection_changed(self):
         items = self.file_tree.selectedItems()
@@ -723,11 +726,12 @@ class MainWindow(QMainWindow):
     def _table_edited(self, item):
         if not self.project or item.column() != 4:
             return
-        entry = self.project.entries[item.row()]
+        row = item.row()
+        entry = self.project.entries[row]
         entry.target = item.text()
         entry.status = "edited" if entry.target.strip() else "untranslated"
         self._refresh_table()
-        self.table.setCurrentCell(item.row(), 4)
+        self.table.setCurrentCell(row, 4)
         if self.project_file is not None:
             self.save_timer.start()
 
