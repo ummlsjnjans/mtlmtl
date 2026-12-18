@@ -117,6 +117,12 @@ class KagAdapter(EngineAdapter):
         return bool(cls._archives_with_scripts(root))
 
     @classmethod
+    def _has_xp3(cls, root: Path) -> bool:
+        # Compatibility hook used by the TyranoScript subclass: TyranoBuilder
+        # games with any XP3 bundle must not be claimed by the loose KAG parser.
+        return bool(cls._xp3_archives(root))
+
+    @classmethod
     def detect(cls, root: Path) -> bool:
         # Let the more specific Tyrano adapter claim TyranoBuilder layouts.
         if (root / "tyrano" / "tyrano.js").is_file():
