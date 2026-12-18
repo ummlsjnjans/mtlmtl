@@ -16,7 +16,7 @@ These are supported by KotoBridge's Python adapters or generic interchange layer
 
 - RPG Maker MV/MZ JSON game data.
 - Loose TyranoScript scenario `.ks` files (not packed `app.asar`).
-- Loose KiriKiri/KAG scenario scripts when no XP3 archive takes precedence.
+- Loose KiriKiri/KAG scenario scripts and standard unencrypted XP3 `.ks` entries.
 - Generic CSV/JSON string tables.
 
 Their presence in the application does not imply support for every archive or compiled format used by those engines.
@@ -26,7 +26,7 @@ Their presence in the application does not imply support for every archive or co
 | Engine | Main formats / tools | Remaining work |
 |---|---|---|
 | Ren'Py | `.rpy`, `.rpyc`, `.rpa` | Improve conditional/multiline parsing and add compiled-only/packed archive workflows after representative-game validation |
-| Kirikiri / KAG | `.ks`, `.soc`, `.tjs`, `.xp3` | Add XP3 archive support; validate text encoding and less common scrambled variants |
+| Kirikiri / KAG | `.ks`, `.soc`, `.tjs`, `.xp3` | Validate standard XP3 support against representative game editions; add continuation-index, executable-embedded and game-specific encrypted/scrambled variants only with verified fixtures |
 | TyranoScript | `data/scenario/*.ks`, `app.asar` | Patch only supported loose scenario files first; later add a safe ASAR extract/repack adapter |
 | NScripter | `.txt`, `.nsa`, `.sar`, `.dat` | Text extraction and archive patching with tested encoding preservation |
 | Artemis | `.asb`, `.ast`, `.art` | Validate archive profiles and lossless reinsertion against representative game editions |
