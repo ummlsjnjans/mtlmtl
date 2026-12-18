@@ -8,7 +8,7 @@ The core parser catalog is integrated in `native/KotoBridge.EngineCore`; KotoBri
 
 ### Parser integration targets already present
 
-AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG/TJS, Majiro, Musica, Mware, Propeller, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, YU-RIS, and Malie System (loose EXEC plus unencrypted LIB/LIBU EXEC entries).
+AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG/TJS, Majiro, Musica, Mware, Propeller, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, YU-RIS, and Malie System (loose EXEC, plain LIB/LIBU/SDP, and profile-validated encrypted LIBP/LIBU using Camellia or CFI).
 
 ### Other built-in adapters outside EngineCore
 
@@ -66,8 +66,20 @@ Their presence in the application does not imply support for every archive or co
 - [x] Read nested EXEC entries from unencrypted LIB and LIBU archives.
 - [x] Rebuild plain LIB/LIBU archives while preserving untouched payloads, original gaps and padding.
 - [x] Reopen and verify rebuilt archives; reject duplicate entry paths and existing output collisions.
-- [ ] Identify generic-name encrypted LIBP/.dat archives in the user's exact *Kami no Yu* edition.
-- [ ] Implement and verify the exact LIBP Camellia/CFI profile; do not guess or silently skip encrypted resources.
+- [x] Add a native CFI decrypt/encrypt implementation and per-game Camellia/CFI profile loader.
+- [x] Inventory the GARbro `.sdp` LIB alias and include `.libu` encrypted profile candidates.
+- [ ] Verify the supplied per-game profile against the user's exact *Kami no Yu* archive bytes; do not guess keys or silently skip resources.
 - [ ] Verify translated patches by launching the exact game edition in a copied game folder.
 
 Current target: probable *Kami no Yu* based on the folder name and Malie executable metadata. The earlier supplied files did not include the game's actual data archive or loose EXEC resource, so title-specific compatibility is not yet verified.
+
+
+## GARbro compatibility scope
+
+GARbro is a general visual-novel resource browser, not just a dialogue parser. Its catalogue includes archive containers, image and audio resources, and engine-specific script/resource formats. KotoBridge tracks these as three different capabilities:
+
+- **Translation parsers:** extract, preserve and reinsert translatable strings.
+- **Archive containers:** list and extract entries; rebuilding is enabled only when round-trip tests exist.
+- **Asset previews:** image/audio/video resources useful during localization but not themselves dialogue parsers.
+
+Recognising an archive header is not the same as supporting the game's scripts. The complete GARbro catalogue is a staged compatibility project. Malie MGF (PNG-wrapped image) and DZI (tiled image descriptor) remain asset-preview targets, not script formats.
