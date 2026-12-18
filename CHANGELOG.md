@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4 — editor workspace redesign and Malie resource diagnostics
+
+- Reworked the desktop editor into a clean, light workspace with a compact action toolbar, file tree, status filters, speaker/source/translation columns, search and progress strip, using RuneTranslate's high-level editor layout as a reference while retaining KotoBridge's own implementation.
+- Added file-tree filtering and All/Pending/Translated/Edited/Failed views, and made manual translation edits show as Edited.
+- Expanded Malie archive signature probing to generic .bin/.pak/.arc/.pac/.pck candidates; plain LIB/LIBU containers are opened only when their signatures match.
+- Recognized numbered EXEC archive entries such as exec1.dat and exec_01.dat.
+- Replaced the generic no-EXEC error with a resource inventory showing candidate paths, file sizes and first-byte signatures; unknown/encrypted resources are not rewritten.
+- Added regression tests for generic-extension LIB containers, numbered EXEC entries and resource diagnostics.
+
 ## 0.3.3 — Malie archive validation and recursive inventory
 
 - Expanded Malie resource discovery to bounded nested data-folder traversal without following symlinks.
