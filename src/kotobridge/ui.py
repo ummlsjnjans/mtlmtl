@@ -797,8 +797,29 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 create_button.setEnabled(True)
                 create_button.setText("Create project")
-                note.setText(f"Project creation failed: {exc}")
-                QMessageBox.warning(dialog, "Could not create project", str(exc))
+                note.setText(
+                    "Project creation failed. The full report is available in the alert's Details section."
+                )
+
+                report = str(exc)
+                message = QMessageBox(dialog)
+                message.setIcon(QMessageBox.Warning)
+                message.setWindowTitle("Could not create project")
+                message.setText(
+                    "KotoBridge detected the engine, but could not find a supported script resource."
+                )
+                message.setInformativeText(
+                    "Open Details for the technical report, or copy it to share for troubleshooting."
+                )
+                message.setDetailedText(report)
+                copy_button = message.addButton(
+                    "Copy diagnostics", QMessageBox.ActionRole
+                )
+                message.addButton(QMessageBox.Ok)
+                message.exec()
+                if message.clickedButton() is copy_button:
+                    QApplication.clipboard().setText(report)
+                    note.setText("Diagnostics copied. Paste the report into your message.")
 
         browse_button.clicked.connect(browse_folder)
         create_button.clicked.connect(create_project)
