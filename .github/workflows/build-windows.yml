@@ -8,6 +8,10 @@ on:
       - "src/**"
       - "native/**"
       - "tests/**"
+      - "README.md"
+      - "CHANGELOG.md"
+      - "docs/**"
+      - "licenses/**"
       - "pyproject.toml"
       - "requirements.txt"
       - "native/**"
@@ -77,6 +81,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/KotoBridge/native | Out-Null
           Copy-Item -Path build/native/* -Destination dist/KotoBridge/native -Recurse -Force
+      - name: Copy application and third-party license notices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/KotoBridge/licenses | Out-Null
+          Copy-Item LICENSE dist/KotoBridge/licenses/KotoBridge-LICENSE.txt -Force
+          Copy-Item licenses/CAMELLIA-NOTICE.md dist/KotoBridge/licenses/CAMELLIA-NOTICE.md -Force
+          Copy-Item native/KotoBridge.EngineCore/UPSTREAM-LICENSE.txt dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-LICENSE.txt -Force
+          Copy-Item native/KotoBridge.EngineCore/UPSTREAM-NOTICE.md dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-NOTICE.md -Force
+          Copy-Item native/KotoBridge.EngineCore/Malie/MseLib/MSE-LICENSE.txt dist/KotoBridge/licenses/MALIE-MSE-LICENSE.txt -Force
       - name: Package standalone Windows app
         shell: pwsh
         run: Compress-Archive -Path dist/KotoBridge/* -DestinationPath KotoBridge-windows-x64.zip
