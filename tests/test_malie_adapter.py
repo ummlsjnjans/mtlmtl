@@ -183,7 +183,7 @@ def test_malie_probes_small_opaque_dat_as_raw_exec(tmp_path: Path, monkeypatch):
         assert Path(args[1]).read_bytes() == original
         host_calls.append(args)
         Path(args[2]).write_text(
-            '{"kind":"dialogue","index":4,"source":"こんにちは","context":"Malie dialogue"}\\n',
+            '{"kind":"dialogue","index":4,"source":"こんにちは","context":"Malie dialogue"}\n',
             encoding="utf-8",
         )
         return {"success": True, "rows": 1}

@@ -448,7 +448,7 @@ class MalieAdapter(EngineAdapter):
                     else ""
                 )
                 + (
-                    "Small raw-EXEC content probe:\\n" + "\\n".join(f"  - {item}" for item in raw_exec_probe_details) + "\\n\\n"
+                    "Small raw-EXEC content probe:\n" + "\n".join(f"  - {item}" for item in raw_exec_probe_details) + "\n\n"
                     if raw_exec_probe_details
                     else ""
                 )
