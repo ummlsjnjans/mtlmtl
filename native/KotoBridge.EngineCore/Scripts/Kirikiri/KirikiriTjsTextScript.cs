@@ -1,6 +1,5 @@
 using System;
 using System.Text;
-using Microsoft.Extensions.Logging;
 using KotoBridge.EngineCore.Util;
 
 namespace KotoBridge.EngineCore.Scripts.Kirikiri
@@ -10,10 +9,8 @@ namespace KotoBridge.EngineCore.Scripts.Kirikiri
     /// entries and patches back only the ones the user marked as "updated_text".
     /// Compiled TJS bytecode is handled separately by <see cref="KirikiriTjsCompiledScript"/>.
     /// </summary>
-    public sealed class KirikiriTjsTextScript : StructuredScriptData
+    public sealed class KirikiriTjsTextScript : IScript
     {
-        public override string TargetExtension => ".yaml";
-
         // A lone string literal (extracted without its quotes) or a whole
         // concatenation expression (extracted with its quotes and code).
         private readonly record struct Segment(int Offset, int Length, bool IsLiteral);
@@ -61,8 +58,6 @@ namespace KotoBridge.EngineCore.Scripts.Kirikiri
             public bool IsPunct(char c) => Kind == TokenKind.Punct && Punct == c && End - Start == 1;
         }
 
-        public override bool SupportsStructuredData => _script != null;
-
         public void Load(ScriptLocation location)
         {
             _script = null;
@@ -77,133 +72,45 @@ namespace KotoBridge.EngineCore.Scripts.Kirikiri
             _script = script;
         }
 
-        /// <summary>
-        /// Writes labeled entries to the shared structured.yaml file, keyed by script name.
-        /// Edit the label to "updated_text" to have it inserted.
-        /// </summary>
-        public override void ExportStructuredData(ScriptLocation destination)
+        public string Extension => ".tjs";
+
+        public IEnumerable<ScriptString> GetStrings()
         {
             string script = _script ?? throw new InvalidOperationException("The TJS file has not been loaded.");
-
-            if (!IsYamlFile(destination)) throw new NotSupportedException(YamlFolderRequired);
-
-            // Nothing to translate: do not leave an empty file behind. The inserter
-            // simply keeps the original script when there is no text file for it.
-            if (_segments.Count == 0)
+            foreach (Segment segment in _segments)
             {
-                AppLogging.Default.LogInformation($"{destination.ScriptName}: no strings");
-                return;
+                yield return new ScriptString(
+                    script.Substring(segment.Offset, segment.Length),
+                    ScriptStringType.Message);
             }
-
-            List<YamlEntry> entries = _segments
-                .Select(s => new YamlEntry
-                {
-                    Label = YamlEntry.TextLabel,
-                    Message = script.Substring(s.Offset, s.Length)
-                })
-                .ToList();
-
-            var path = Path.Combine(destination.ToFolderPath(), "structured.yaml");
-            if (YamlScriptSerializer.UpdateLabeledScript(path, destination.ScriptNameWithoutExtension, entries, false))
-            {
-                AppLogging.Default.LogInformation($"{destination.ScriptName}: {entries.Count} strings: structured metadata");
-                return;
-            }
-
-            AppLogging.Default.LogInformation($"{destination.ScriptNameWithoutExtension}: structured metadata already exists; keeping it");
         }
 
-        /// <summary>
-        /// Replaces the strings labeled "updated_text" and leaves everything else
-        /// untouched. Supports the shared structured.yaml format and legacy per-script files.
-        /// </summary>
-        public override void ImportStructuredData(ScriptLocation source, ScriptLocation destination)
+        public void WritePatched(IEnumerable<ScriptString> strings, ScriptLocation location)
         {
             string script = _script ?? throw new InvalidOperationException("The TJS file has not been loaded.");
-
-            if (!IsYamlFile(source))
-                throw new NotSupportedException(YamlFolderRequired);
-
-            List<YamlEntry>? entries = ReadLabeledScripts(source)
-                .FirstOrDefault(labeledScript =>
-                    string.Equals(
-                        labeledScript.Key,
-                        source.ScriptNameWithoutExtension,
-                        StringComparison.Ordinal))
-                .Value;
-
-            // Scripts without strings have no entry in either YAML layout.
-            if (entries == null)
-            {
-                if (_segments.Count == 0)
-                    return;
-
-                throw new InvalidDataException(
-                    $"{source.ScriptName}: no labeled entries were found in the YAML data.");
-            }
-
-            if (entries.Count != _segments.Count)
-                throw new InvalidDataException(
-                    $"{source.ScriptName}: the YAML has {entries.Count} entries but the TJS file has " +
-                    $"{_segments.Count} strings. Entries cannot be added, removed or reordered.");
-
-            // Keep the line ending style of the original file inside replaced text.
-            string newLine = script.Contains("\r\n") ? "\r\n" : "\n";
-
+            using IEnumerator<ScriptString> enumerator = strings.GetEnumerator();
             StringBuilder patched = new StringBuilder(script.Length);
             int copied = 0;
-            int updated = 0;
-            for (int i = 0; i < _segments.Count; i++)
-            {
-                if (entries[i].Label != YamlEntry.UpdatedTextLabel)
-                    continue;
 
-                Segment segment = _segments[i];
-                string text = (entries[i].Message ?? string.Empty)
-                    .Replace("\r\n", "\n")
-                    .Replace("\n", newLine);
-                ValidateReplacement(source.ScriptName, i + 1, segment, script, text);
+            for (int index = 0; index < _segments.Count; index++)
+            {
+                if (!enumerator.MoveNext())
+                    throw new InvalidDataException("Not enough strings in the TJS translation.");
+
+                Segment segment = _segments[index];
+                string replacement = enumerator.Current.Text;
+                ValidateReplacement(location.ScriptName, index + 1, segment, script, replacement);
 
                 patched.Append(script, copied, segment.Offset - copied);
-                patched.Append(text);
+                patched.Append(replacement);
                 copied = segment.Offset + segment.Length;
-                updated++;
             }
 
-            AppLogging.Default.LogInformation($"{source.ScriptName}: {updated}/{_segments.Count} strings inserted");
-            if (updated == 0)
-                return;
+            if (enumerator.MoveNext())
+                throw new InvalidDataException("Too many strings in the TJS translation.");
 
             patched.Append(script, copied, script.Length - copied);
-            File.WriteAllText(destination.ToFilePath(), patched.ToString(), _writeEncoding);
-        }
-
-        /// <summary>
-        /// Reads labeled scripts from the shared structured.yaml file. If it does not
-        /// exist, treats the source YAML file as the legacy single-script format.
-        /// </summary>
-        private static IEnumerable<KeyValuePair<string, List<YamlEntry>>> ReadLabeledScripts(
-            ScriptLocation source)
-        {
-            string structuredPath = Path.Combine(source.ToFolderPath(), "structured.yaml");
-            if (File.Exists(structuredPath))
-            {
-                foreach (KeyValuePair<string, List<YamlEntry>> labeledScript in
-                         YamlScriptSerializer.ReadLabeledScripts(structuredPath))
-                {
-                    yield return labeledScript;
-                }
-
-                yield break;
-            }
-
-            string legacyPath = source.ToFilePath();
-            if (!File.Exists(legacyPath))
-                yield break;
-
-            yield return new KeyValuePair<string, List<YamlEntry>>(
-                source.ScriptNameWithoutExtension,
-                YamlScriptSerializer.ReadLabeledScript(legacyPath));
+            File.WriteAllText(location.ToFilePath(), patched.ToString(), _writeEncoding);
         }
 
         // A replacement that changes the structure would silently produce a broken
@@ -233,16 +140,6 @@ namespace KotoBridge.EngineCore.Scripts.Kirikiri
                         : "(it must remain a single '+' concatenation with balanced quotes and parentheses): ") +
                     preview.Replace("\r", "").Replace("\n", " "));
             }
-        }
-
-        private const string YamlFolderRequired =
-            "Plain-text TJS files are exported as structured YAML. Use a folder as the " +
-            "text path together with --output=yaml, e.g. `extractlocal <source> <folder> --output=yaml`.";
-
-        private static bool IsYamlFile(ScriptLocation location)
-        {
-            return location.Collection is FolderScriptCollection &&
-                   YamlScriptSerializer.HasYamlExtension(location.ToFilePath());
         }
 
         private static bool HasUnescapedQuote(string text, char quote)
