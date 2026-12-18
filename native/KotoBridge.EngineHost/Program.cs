@@ -57,7 +57,7 @@ internal static class EngineCatalog
         name = item.Name,
         extension = item.Extension,
         exact_file_name = item.ExactFileName,
-        requires_selection = item.Extension is ".txt" or ".bin" or ".tjs"
+        requires_selection = item.Extension is ".txt" or ".bin"
     }).ToArray();
 }
 
