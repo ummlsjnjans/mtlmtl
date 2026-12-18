@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from kotobridge.engines.base import EngineAdapter
+from kotobridge.engines.malie_archive import MalieArchive, MalieArchiveError
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
@@ -14,26 +15,27 @@ from kotobridge.placeholders import validate_protected_tokens
 
 
 _MAX_EXEC_ROWS = 500_000
+_SUPPORTED_EXEC_ARCHIVE_SIGNATURES = {b"LIB\0", b"LIBU"}
 
 
-def _safe_game_file(root: Path, relative: str) -> Path:
+def _safe_relative_only(relative: str) -> None:
     if not relative or "\\" in relative:
         raise ValueError(f"Unsafe Malie resource path: {relative!r}.")
     posix = PurePosixPath(relative)
     windows = PureWindowsPath(relative)
     if (
-        posix.is_absolute()
-        or windows.is_absolute()
-        or windows.drive
-        or posix.as_posix() != relative
-        or not posix.parts
+        posix.is_absolute() or windows.is_absolute() or windows.drive
+        or posix.as_posix() != relative or not posix.parts
         or any(part in ("", ".", "..") for part in posix.parts)
     ):
         raise ValueError(f"Unsafe Malie resource path: {relative!r}.")
 
-    candidate = root.joinpath(*posix.parts)
+
+def _safe_game_file(root: Path, relative: str) -> Path:
+    _safe_relative_only(relative)
+    candidate = root.joinpath(*PurePosixPath(relative).parts)
     current = root
-    for part in posix.parts:
+    for part in PurePosixPath(relative).parts:
         current = current / part
         if current.is_symlink():
             raise ValueError(f"Malie resources may not traverse symbolic links: {relative}.")
@@ -65,45 +67,49 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _validate_locator(entry: TranslationEntry) -> tuple[str, str, int, str | None]:
+def _validate_locator(entry: TranslationEntry) -> tuple[str, str, str | None, str, int, str | None]:
     locator = entry.locator or []
-    if len(locator) < 4 or locator[0] != "malie-vm":
+    if not locator:
         raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
-    relative = locator[1]
-    kind = locator[2]
-    index = locator[3]
-    tag = locator[4] if len(locator) > 4 else None
-    if not isinstance(relative, str) or kind not in ("dialogue", "data"):
+
+    if locator[0] == "malie-vm":
+        if len(locator) < 4:
+            raise ValueError(f"Invalid loose Malie EXEC locator for {entry.file}.")
+        resource_path, inner_path = locator[1], None
+        kind, index = locator[2], locator[3]
+        tag = locator[4] if len(locator) > 4 else None
+    elif locator[0] == "malie-vm-archive":
+        if len(locator) < 5:
+            raise ValueError(f"Invalid archived Malie EXEC locator for {entry.file}.")
+        resource_path, inner_path = locator[1], locator[2]
+        kind, index = locator[3], locator[4]
+        tag = locator[5] if len(locator) > 5 else None
+        if not isinstance(inner_path, str):
+            raise ValueError(f"Invalid Malie archive entry locator for {entry.file}.")
+        _safe_relative_only(inner_path)
+    else:
+        raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
+
+    if not isinstance(resource_path, str) or kind not in ("dialogue", "data"):
         raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
     if not isinstance(index, int) or index < 0:
         raise ValueError(f"Invalid Malie string index for {entry.file}.")
     if kind == "data" and tag not in ("Name", "Select"):
         raise ValueError(f"Unsupported Malie data-string role for {entry.file}.")
-    _safe_relative_only(relative)
-    return relative, kind, index, tag
+    _safe_relative_only(resource_path)
+    return str(locator[0]), resource_path, inner_path, kind, index, tag
 
 
-def _safe_relative_only(relative: str) -> None:
-    if not relative or "\\" in relative:
-        raise ValueError(f"Unsafe Malie resource path: {relative!r}.")
-    posix = PurePosixPath(relative)
-    windows = PureWindowsPath(relative)
-    if (
-        posix.is_absolute()
-        or windows.is_absolute()
-        or windows.drive
-        or posix.as_posix() != relative
-        or not posix.parts
-        or any(part in ("", ".", "..") for part in posix.parts)
-    ):
-        raise ValueError(f"Unsafe Malie resource path: {relative!r}.")
+def _read_archive_signature(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        return stream.read(4)
 
 
 class MalieAdapter(EngineAdapter):
-    """Native Malie VM EXEC extraction/reinsertion with byte-round-trip checks.
+    """Native Malie VM extraction/reinsertion for loose and plain archived EXEC.
 
-    This first stage handles loose EXEC files only. LIB/LIBU listing and
-    LIBP decryption are separate archive formats and are not guessed here.
+    Loose EXEC plus unencrypted LIB/LIBU containers are supported. Encrypted
+    LIBP is detected and refused rather than guessed.
     """
 
     engine_id = "malie"
@@ -125,12 +131,77 @@ class MalieAdapter(EngineAdapter):
                 continue
             seen.add(key)
             found.append((relative, _safe_game_file(root, relative)))
-        # Prefer the conventional game script resource first.
         found.sort(key=lambda pair: (
             0 if pair[0].casefold().endswith("system/exec.dat") else 1,
             pair[0].casefold(),
         ))
         return found
+
+    @staticmethod
+    def _archives_with_exec(
+        root: Path, archive_paths: list[str]
+    ) -> list[tuple[str, MalieArchive, list[str]]]:
+        found: list[tuple[str, MalieArchive, list[str]]] = []
+        encrypted: list[str] = []
+        for relative in archive_paths:
+            archive_path = _safe_game_file(root, relative)
+            signature = _read_archive_signature(archive_path)
+            if signature == b"LIBP":
+                encrypted.append(relative)
+                continue
+            if signature not in _SUPPORTED_EXEC_ARCHIVE_SIGNATURES:
+                continue
+            try:
+                archive = MalieArchive.open(archive_path)
+            except MalieArchiveError as exc:
+                raise ValueError(f"Could not safely read Malie archive {relative}: {exc}") from exc
+            exec_names = archive.exec_entries()
+            if exec_names:
+                found.append((relative, archive, exec_names))
+
+        if encrypted:
+            raise ValueError(
+                "KotoBridge found encrypted LIBP archives and cannot safely determine whether they contain "
+                "additional scripts. The Malie extraction was stopped rather than creating a partial translation. "
+                "Encrypted archives: " + ", ".join(encrypted[:12])
+            )
+        return found
+
+    def _parse_exec_to_entries(
+        self,
+        source_exec: Path,
+        resource_path: str,
+        locator_prefix: list[Any],
+        *,
+        exec_context: str = "",
+        workspace: Path,
+        file_index: int,
+    ) -> list[TranslationEntry]:
+        rows_path = workspace / f"exec-{file_index:04d}.jsonl"
+        report = _run_host(["malie-extract", str(source_exec), str(rows_path)])
+        rows = _read_jsonl(rows_path)
+        if report.get("rows") is not None and int(report["rows"]) != len(rows):
+            raise ValueError("The Malie host row count did not match its JSONL output.")
+
+        entries: list[TranslationEntry] = []
+        for row_number, row in enumerate(rows):
+            kind, index, source = row.get("kind"), row.get("index"), row.get("source")
+            context, tag = row.get("context") or "Malie script text", row.get("tag")
+            if (
+                kind not in ("dialogue", "data") or not isinstance(index, int)
+                or index < 0 or not isinstance(source, str) or not source.strip()
+            ):
+                raise ValueError(f"Malformed Malie extraction row {row_number + 1} in {resource_path}.")
+            locator: list[Any] = [*locator_prefix, kind, index]
+            if kind == "data":
+                if tag not in ("Name", "Select"):
+                    raise ValueError(f"Unexpected Malie data-string role in {resource_path}.")
+                locator.append(tag)
+            display_context = str(context)
+            if exec_context:
+                display_context += " · " + exec_context
+            entries.append(TranslationEntry.build(source, resource_path, locator, display_context))
+        return entries
 
     def extract(self, root: Path) -> list[TranslationEntry]:
         game_root = root.expanduser().resolve()
@@ -138,58 +209,47 @@ class MalieAdapter(EngineAdapter):
         if inspection.engine != "Malie System":
             raise ValueError("The selected folder does not appear to contain a Malie System game.")
 
-        exec_files = self._exec_files(game_root)
-        if not exec_files:
+        loose_execs = self._exec_files(game_root)
+        archived_execs = self._archives_with_exec(game_root, inspection.data_archives or [])
+        resource_count = len(loose_execs) + sum(len(names) for _, _, names in archived_execs)
+        if resource_count == 0:
             archives = ", ".join((inspection.data_archives or [])[:12]) or "none detected"
             raise ValueError(
-                "KotoBridge identified Malie System, but no loose EXEC script resource was found. "
-                "The current native Malie adapter does not yet open LIB/LIBU archives or decrypt LIBP archives. "
-                f"Archives inventoried: {archives}. Keep the original game untouched and provide a copy of the "
-                "data archive or extracted exec.dat so the matching container profile can be validated."
+                "KotoBridge identified Malie System, but no loose EXEC or EXEC entry in an unencrypted LIB/LIBU "
+                "archive was found. Encrypted LIBP archives are not yet supported. "
+                f"Archives inventoried: {archives}."
             )
 
         entries: list[TranslationEntry] = []
         failures: list[str] = []
         with tempfile.TemporaryDirectory(prefix="kotobridge-malie-extract-") as temp_name:
             workspace = Path(temp_name)
-            for file_index, (relative, source_path) in enumerate(exec_files):
-                rows_path = workspace / f"exec-{file_index:04d}.jsonl"
+            file_index = 0
+            for relative, source_path in loose_execs:
                 try:
-                    report = _run_host(["malie-extract", str(source_path), str(rows_path)])
-                    rows = _read_jsonl(rows_path)
-                    if report.get("rows") is not None and int(report["rows"]) != len(rows):
-                        raise ValueError("The Malie host row count did not match its JSONL output.")
+                    entries.extend(self._parse_exec_to_entries(
+                        source_path, relative, ["malie-vm", relative],
+                        workspace=workspace, file_index=file_index,
+                    ))
                 except Exception as exc:
                     failures.append(f"{relative}: {exc}")
-                    continue
+                file_index += 1
 
-                for row_number, row in enumerate(rows):
-                    kind = row.get("kind")
-                    index = row.get("index")
-                    source = row.get("source")
-                    context = row.get("context") or "Malie script text"
-                    tag = row.get("tag")
-                    if (
-                        kind not in ("dialogue", "data")
-                        or not isinstance(index, int)
-                        or index < 0
-                        or not isinstance(source, str)
-                        or not source.strip()
-                    ):
-                        raise ValueError(
-                            f"Malformed Malie extraction row {row_number + 1} in {relative}."
-                        )
-                    locator: list[Any] = ["malie-vm", relative, kind, index]
-                    if kind == "data":
-                        if tag not in ("Name", "Select"):
-                            raise ValueError(f"Unexpected Malie data-string role in {relative}.")
-                        locator.append(tag)
-                    entries.append(TranslationEntry.build(
-                        source,
-                        relative,
-                        locator,
-                        str(context),
-                    ))
+            for archive_relative, archive, exec_names in archived_execs:
+                for internal_path in exec_names:
+                    try:
+                        exec_bytes = archive.read_entry(internal_path)
+                        temp_exec = workspace / f"archive-exec-{file_index:04d}.dat"
+                        temp_exec.write_bytes(exec_bytes)
+                        entries.extend(self._parse_exec_to_entries(
+                            temp_exec, archive_relative,
+                            ["malie-vm-archive", archive_relative, internal_path],
+                            exec_context=f"Archive entry: {internal_path}",
+                            workspace=workspace, file_index=file_index,
+                        ))
+                    except Exception as exc:
+                        failures.append(f"{archive_relative}::{internal_path}: {exc}")
+                    file_index += 1
 
         if failures:
             if not entries:
@@ -202,9 +262,32 @@ class MalieAdapter(EngineAdapter):
             raise ValueError("The Malie EXEC resources passed parsing but contained no translatable dialogue, names, or choices.")
         return entries
 
-    def _stage_changed_execs(
-        self, root: Path, output: Path, entries: list[TranslationEntry]
-    ) -> list[str]:
+    @staticmethod
+    def _write_translation_rows(
+        rows_path: Path,
+        group: list[tuple[TranslationEntry, str, int, str | None]],
+        resource_path: str,
+    ) -> int:
+        rows: list[dict[str, Any]] = []
+        seen: set[tuple[str, int]] = set()
+        for entry, kind, index, tag in group:
+            key = (kind, index)
+            if key in seen:
+                raise ValueError(f"Duplicate Malie translation locator in {resource_path}: {key}.")
+            seen.add(key)
+            item: dict[str, Any] = {
+                "kind": kind, "index": index, "source": entry.source, "target": entry.target
+            }
+            if tag is not None:
+                item["tag"] = tag
+            rows.append(item)
+        rows_path.write_text(
+            "".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n" for item in rows),
+            encoding="utf-8",
+        )
+        return len(rows)
+
+    def _stage_changed_resources(self, root: Path, output: Path, entries: list[TranslationEntry]) -> list[str]:
         game_root = root.expanduser().resolve()
         output = output.expanduser().resolve()
         if output == game_root or game_root in output.parents:
@@ -212,71 +295,94 @@ class MalieAdapter(EngineAdapter):
         if output.exists() and any(output.iterdir()):
             raise FileExistsError(f"Malie patch staging folder must be empty: {output}")
 
-        grouped: dict[str, list[tuple[TranslationEntry, str, int, str | None]]] = {}
+        loose_groups: dict[str, list[tuple[TranslationEntry, str, int, str | None]]] = {}
+        archive_groups: dict[str, dict[str, list[tuple[TranslationEntry, str, int, str | None]]]] = {}
         for entry in entries:
             if not entry.target.strip():
                 continue
-            relative, kind, index, tag = _validate_locator(entry)
+            locator_type, resource_path, internal_path, kind, index, tag = _validate_locator(entry)
             validate_protected_tokens(entry.source, entry.target)
-            grouped.setdefault(relative, []).append((entry, kind, index, tag))
+            item = (entry, kind, index, tag)
+            if locator_type == "malie-vm":
+                loose_groups.setdefault(resource_path, []).append(item)
+            else:
+                assert internal_path is not None
+                archive_groups.setdefault(resource_path, {}).setdefault(internal_path, []).append(item)
 
-        if not grouped:
+        if not loose_groups and not archive_groups:
             raise ValueError("There are no translated Malie dialogue, name, or choice rows to export.")
 
-        available = {relative: path for relative, path in self._exec_files(game_root)}
-        missing = sorted(set(grouped) - set(available))
+        available_loose = {relative: path for relative, path in self._exec_files(game_root)}
+        missing = sorted(set(loose_groups) - set(available_loose))
         if missing:
+            raise ValueError("The Malie loose EXEC file list changed since extraction: " + ", ".join(missing[:12]))
+
+        inspection = inspect_malie_game_folder(game_root)
+        available_archives = {
+            relative: (archive, exec_names)
+            for relative, archive, exec_names in self._archives_with_exec(game_root, inspection.data_archives or [])
+        }
+        missing_archives = sorted(set(archive_groups) - set(available_archives))
+        if missing_archives:
             raise ValueError(
-                "The Malie source EXEC file list changed since extraction: " + ", ".join(missing[:12])
+                "The Malie archive list changed or no longer contains the expected EXEC entries: "
+                + ", ".join(missing_archives[:12])
             )
 
         output.mkdir(parents=True, exist_ok=True)
         written: list[str] = []
         with tempfile.TemporaryDirectory(prefix="kotobridge-malie-insert-") as temp_name:
             workspace = Path(temp_name)
-            for file_index, (relative, group) in enumerate(sorted(grouped.items())):
+
+            for file_index, (relative, group) in enumerate(sorted(loose_groups.items())):
                 source_path = _safe_game_file(game_root, relative)
-                rows_path = workspace / f"exec-{file_index:04d}.jsonl"
+                rows_path = workspace / f"loose-{file_index:04d}.jsonl"
                 output_path = output.joinpath(*PurePosixPath(relative).parts)
                 output_path.parent.mkdir(parents=True, exist_ok=True)
-
-                rows: list[dict[str, Any]] = []
-                seen: set[tuple[str, int]] = set()
-                for entry, kind, index, tag in group:
-                    key = (kind, index)
-                    if key in seen:
-                        raise ValueError(f"Duplicate Malie translation locator in {relative}: {key}.")
-                    seen.add(key)
-                    item: dict[str, Any] = {
-                        "kind": kind,
-                        "index": index,
-                        "source": entry.source,
-                        "target": entry.target,
-                    }
-                    if tag is not None:
-                        item["tag"] = tag
-                    rows.append(item)
-
-                rows_path.write_text(
-                    "".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n" for item in rows),
-                    encoding="utf-8",
-                )
-                report = _run_host([
-                    "malie-insert", str(source_path), str(rows_path), str(output_path)
-                ])
-                if int(report.get("rows_applied", -1)) != len(rows):
+                row_count = self._write_translation_rows(rows_path, group, relative)
+                report = _run_host(["malie-insert", str(source_path), str(rows_path), str(output_path)])
+                if int(report.get("rows_applied", -1)) != row_count:
                     raise RuntimeError(f"The Malie host applied an unexpected number of rows for {relative}.")
                 if not output_path.is_file() or output_path.is_symlink():
                     raise RuntimeError(f"The Malie host did not create a regular staged EXEC file: {relative}.")
                 written.append(relative)
 
+            for archive_index, (archive_relative, internal_groups) in enumerate(sorted(archive_groups.items())):
+                _, exec_names = available_archives[archive_relative]
+                exec_lookup = {name.casefold() for name in exec_names}
+                replacements: dict[str, bytes] = {}
+                for exec_index, (internal_path, group) in enumerate(sorted(internal_groups.items())):
+                    if internal_path.casefold() not in exec_lookup:
+                        raise ValueError(f"Malie archive entry disappeared since extraction: {archive_relative}::{internal_path}")
+                    source_archive_path = _safe_game_file(game_root, archive_relative)
+                    current_archive = MalieArchive.open(source_archive_path)
+                    original_exec = current_archive.read_entry(internal_path)
+                    temp_exec = workspace / f"archive-original-{archive_index:04d}-{exec_index:04d}.dat"
+                    rows_path = workspace / f"archive-{archive_index:04d}-{exec_index:04d}.jsonl"
+                    rebuilt_exec = workspace / f"archive-rebuilt-{archive_index:04d}-{exec_index:04d}.dat"
+                    temp_exec.write_bytes(original_exec)
+                    row_count = self._write_translation_rows(rows_path, group, f"{archive_relative}::{internal_path}")
+                    report = _run_host(["malie-insert", str(temp_exec), str(rows_path), str(rebuilt_exec)])
+                    if int(report.get("rows_applied", -1)) != row_count:
+                        raise RuntimeError(f"The Malie host applied an unexpected number of rows for {archive_relative}::{internal_path}.")
+                    if not rebuilt_exec.is_file() or rebuilt_exec.is_symlink():
+                        raise RuntimeError(f"The Malie host did not create a regular rebuilt EXEC: {archive_relative}::{internal_path}.")
+                    replacements[internal_path] = rebuilt_exec.read_bytes()
+
+                source_archive_path = _safe_game_file(game_root, archive_relative)
+                current_archive = MalieArchive.open(source_archive_path)
+                output_archive_path = output.joinpath(*PurePosixPath(archive_relative).parts)
+                output_archive_path.parent.mkdir(parents=True, exist_ok=True)
+                current_archive.write_rebuilt(output_archive_path, replacements)
+                if not output_archive_path.is_file() or output_archive_path.is_symlink():
+                    raise RuntimeError(f"The Malie archive writer did not create a regular staged file: {archive_relative}.")
+                written.append(archive_relative)
+
         if not written:
-            raise ValueError("No changed Malie EXEC files were staged.")
+            raise ValueError("No changed Malie EXEC resources were staged.")
         return written
 
-    def export(
-        self, root: Path, output: Path, entries: list[TranslationEntry], target_language: str
-    ) -> None:
+    def export(self, root: Path, output: Path, entries: list[TranslationEntry], target_language: str) -> None:
         game_root = root.expanduser().resolve()
         destination = output.expanduser().resolve()
         if destination == game_root or game_root in destination.parents or destination in game_root.parents:
@@ -285,8 +391,8 @@ class MalieAdapter(EngineAdapter):
             raise FileExistsError(f"Translated game folder already exists: {destination}")
 
         with tempfile.TemporaryDirectory(prefix="kotobridge-malie-copy-") as temp_name:
-            staging = Path(temp_name) / "changed-execs"
-            changed = self._stage_changed_execs(game_root, staging, entries)
+            staging = Path(temp_name) / "changed-resources"
+            changed = self._stage_changed_resources(game_root, staging, entries)
             shutil.copytree(game_root, destination)
             for relative in changed:
                 source_file = staging.joinpath(*PurePosixPath(relative).parts)
@@ -294,7 +400,5 @@ class MalieAdapter(EngineAdapter):
                 target_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source_file, target_file)
 
-    def export_patch_files(
-        self, root: Path, output: Path, entries: list[TranslationEntry], target_language: str
-    ) -> list[str]:
-        return self._stage_changed_execs(root, output, entries)
+    def export_patch_files(self, root: Path, output: Path, entries: list[TranslationEntry], target_language: str) -> list[str]:
+        return self._stage_changed_resources(root, output, entries)
