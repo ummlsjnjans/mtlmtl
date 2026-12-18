@@ -113,13 +113,15 @@ class KagAdapter(EngineAdapter):
         return found
 
     @classmethod
+    def has_packed_scripts(cls, root: Path) -> bool:
+        return bool(cls._archives_with_scripts(root))
+
+    @classmethod
     def detect(cls, root: Path) -> bool:
         # Let the more specific Tyrano adapter claim TyranoBuilder layouts.
         if (root / "tyrano" / "tyrano.js").is_file():
             return False
-        if cls._script_files(root):
-            return True
-        return bool(cls._archives_with_scripts(root))
+        return bool(cls._script_files(root) or cls._archives_with_scripts(root))
 
     @staticmethod
     def _extract_text_entries(
