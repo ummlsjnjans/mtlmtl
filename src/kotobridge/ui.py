@@ -21,6 +21,8 @@ from kotobridge.engines import detect_engine
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.archive_inspector import scan_folder as scan_archive_folder
 from kotobridge.engines.archive_inspector import load_source_inventory
+from kotobridge.garbro import inspect_archive as inspect_garbro_archive
+from kotobridge.garbro import extract_selected as extract_garbro_entries
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator
 from kotobridge.translation import TranslationService
@@ -64,6 +66,36 @@ class ArchiveScanWorker(QRunnable):
     def run(self):
         try:
             self.signals.finished.emit(scan_archive_folder(self.root))
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+
+
+class GarbroInspectWorker(QRunnable):
+    def __init__(self, archive_path: Path):
+        super().__init__()
+        self.archive_path = archive_path
+        self.signals = WorkerSignals()
+
+    def run(self):
+        try:
+            self.signals.finished.emit(inspect_garbro_archive(self.archive_path))
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+
+
+class GarbroExtractWorker(QRunnable):
+    def __init__(self, archive_path: Path, output_path: Path, entry_names: list[str]):
+        super().__init__()
+        self.archive_path = archive_path
+        self.output_path = output_path
+        self.entry_names = entry_names
+        self.signals = WorkerSignals()
+
+    def run(self):
+        try:
+            self.signals.finished.emit(
+                extract_garbro_entries(self.archive_path, self.output_path, self.entry_names)
+            )
         except Exception as exc:
             self.signals.failed.emit(str(exc))
 
@@ -377,6 +409,7 @@ class MainWindow(QMainWindow):
             ("Save project", self.save_project),
             ("Import translations (.kbpatch)", self.import_patch),
             ("Inspect archive formats…", self.inspect_archives_dialog),
+            ("Browse archive contents…", self.browse_archive_contents_dialog),
             ("Edit glossary and style guide…", self.edit_glossary),
         ):
             action = QAction(label, self)
@@ -671,9 +704,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(location)
 
         description = QLabel(
-            "GARbro-derived format inventory. This scan reads filenames, file sizes, "
-            "and at most the first 64 bytes of each regular file. It does not open, "
-            "decrypt, decompress, preview, extract, or modify archive contents."
+            "This folder scan reads filenames, file sizes, and at most the first 64 bytes "
+            "of each regular file. Double-click a candidate to open it with GARbro's real "
+            "archive readers, or use More > Browse archive contents to choose an archive."
         )
         description.setObjectName("dialogNote")
         description.setWordWrap(True)
@@ -702,6 +735,11 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        table.itemDoubleClicked.connect(
+            lambda item: self.browse_archive_contents_dialog(
+                Path(folder) / table.item(item.row(), 0).text()
+            )
+        )
         scan_layout.addWidget(table, 1)
         tabs.addTab(scan_page, "Scan results")
 
@@ -757,7 +795,7 @@ class MainWindow(QMainWindow):
         catalog_note.setObjectName("dialogNote")
         catalog_note.setWordWrap(True)
         catalog_layout.addWidget(catalog_note)
-        tabs.addTab(catalog_page, "GARbro catalogue")
+        tabs.addTab(catalog_page, "GARbro source inventory")
         layout.addWidget(tabs, 1)
 
         footer = QLabel(
@@ -816,6 +854,218 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(show_error)
         self.thread_pool.start(worker)
         dialog.show()
+
+    def browse_archive_contents_dialog(self, archive_path: Path | None = None):
+        if archive_path is None:
+            selected, _ = QFileDialog.getOpenFileName(
+                self,
+                "Open archive with GARbro",
+                str(Path.home()),
+                "All files (*.*)",
+            )
+            if not selected:
+                return
+            archive_path = Path(selected)
+
+        archive_path = Path(archive_path)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Browse archive · GARbro")
+        dialog.setMinimumSize(920, 610)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+
+        heading = QLabel("Archive contents")
+        heading.setObjectName("dialogHeading")
+        layout.addWidget(heading)
+
+        location = QLabel(str(archive_path))
+        location.setObjectName("dialogNote")
+        location.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(location)
+
+        summary = QLabel("Opening archive with GARbro…")
+        summary.setObjectName("muted")
+        layout.addWidget(summary)
+
+        filter_edit = QLineEdit()
+        filter_edit.setPlaceholderText("Filter internal file names…")
+        filter_edit.setClearButtonEnabled(True)
+        layout.addWidget(filter_edit)
+
+        table = QTableWidget(0, 4)
+        table.setHorizontalHeaderLabels(["INTERNAL FILE", "SIZE", "TYPE", "OFFSET"])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        table.setAlternatingRowColors(True)
+        table.verticalHeader().setVisible(False)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(table, 1)
+
+        note = QLabel(
+            "GARbro opens the archive and reads its internal directory. Select only the files "
+            "you need; extraction is streamed and leaves the original archive unchanged. "
+            "Writer support depends on the individual format."
+        )
+        note.setObjectName("dialogNote")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        button_row = QHBoxLayout()
+        select_scripts_button = QPushButton("Select likely scripts")
+        select_scripts_button.setObjectName("secondaryButton")
+        select_scripts_button.setEnabled(False)
+        button_row.addWidget(select_scripts_button)
+        extract_button = QPushButton("Extract selected…")
+        extract_button.setObjectName("primaryButton")
+        extract_button.setEnabled(False)
+        button_row.addWidget(extract_button)
+        button_row.addStretch()
+        close_button = QPushButton("Close")
+        close_button.setObjectName("secondaryButton")
+        close_button.clicked.connect(dialog.reject)
+        button_row.addWidget(close_button)
+        layout.addLayout(button_row)
+
+        state = {"entries": [], "can_write": False, "worker": None}
+
+        def filter_rows(query):
+            needle = query.casefold().strip()
+            for row in range(table.rowCount()):
+                item = table.item(row, 0)
+                table.setRowHidden(
+                    row,
+                    bool(needle) and needle not in item.text().casefold(),
+                )
+
+        filter_edit.textChanged.connect(filter_rows)
+
+        def select_likely_scripts():
+            likely_extensions = {
+                ".ws2", ".asb", ".ast", ".art", ".bgi", ".cst", ".a0", ".ks",
+                ".soc", ".tjs", ".mjo", ".sc", ".nut", ".msc", ".s", ".txt",
+                ".hst", ".map", ".mes", ".src", ".srp", ".spt", ".nnn",
+            }
+            table.clearSelection()
+            for row, entry in enumerate(state["entries"]):
+                name = entry["name"].replace("\\", "/")
+                suffix = Path(name).suffix.casefold()
+                leaf = Path(name).name.casefold()
+                stem = Path(leaf).stem
+                is_exec = (
+                    stem == "exec"
+                    or stem.startswith(("exec_", "exec-"))
+                    or (stem.startswith("exec") and stem[4:].isdigit())
+                )
+                if suffix in likely_extensions or is_exec:
+                    table.selectRow(row)
+            summary.setText(
+                f"{len(table.selectionModel().selectedRows()):,} likely script entries selected. "
+                "Review the selection before extracting."
+            )
+
+        def extract_selected():
+            rows = sorted({index.row() for index in table.selectionModel().selectedRows()})
+            names = [state["entries"][row]["name"] for row in rows]
+            if not names:
+                QMessageBox.information(dialog, "Nothing selected", "Select one or more archive entries first.")
+                return
+            parent = QFileDialog.getExistingDirectory(
+                dialog, "Choose where to create the extracted folder", str(Path.home())
+            )
+            if not parent:
+                return
+            base = "".join(
+                char if char.isalnum() or char in " ._-" else "_"
+                for char in archive_path.stem
+            ).strip(" .") or "archive"
+            output_path = Path(parent) / f"{base} - extracted"
+            suffix = 2
+            while output_path.exists():
+                output_path = Path(parent) / f"{base} - extracted ({suffix})"
+                suffix += 1
+
+            extract_button.setEnabled(False)
+            select_scripts_button.setEnabled(False)
+            summary.setText(f"Extracting {len(names):,} selected files…")
+            worker = GarbroExtractWorker(archive_path, output_path, names)
+            state["worker"] = worker
+
+            def extracted(result):
+                summary.setText(
+                    f"Extracted {result.get('files_extracted', 0):,} files · "
+                    f"{result.get('total_bytes', 0):,} bytes"
+                )
+                extract_button.setEnabled(True)
+                select_scripts_button.setEnabled(True)
+                QMessageBox.information(
+                    dialog,
+                    "Extraction complete",
+                    "Selected archive entries were extracted to:\n"
+                    + str(output_path)
+                    + "\n\nYou can open that folder as a KotoBridge project when its "
+                    "script format is supported. The original archive was not changed.",
+                )
+                state["worker"] = None
+
+            def extraction_failed(message):
+                summary.setText(f"Extraction failed: {message}")
+                extract_button.setEnabled(True)
+                select_scripts_button.setEnabled(True)
+                QMessageBox.warning(dialog, "GARbro extraction failed", message)
+                state["worker"] = None
+
+            worker.signals.finished.connect(extracted)
+            worker.signals.failed.connect(extraction_failed)
+            self.thread_pool.start(worker)
+
+        select_scripts_button.clicked.connect(select_likely_scripts)
+        extract_button.clicked.connect(extract_selected)
+
+        worker = GarbroInspectWorker(archive_path)
+        state["worker"] = worker
+
+        def inspected(report):
+            archive_format = report.get("format", {})
+            state["entries"] = report.get("entries", [])
+            state["can_write"] = bool(archive_format.get("can_write"))
+            writer_text = "rebuild supported by GARbro" if state["can_write"] else "read-only in GARbro"
+            summary.setText(
+                f"{archive_format.get('tag', 'Unknown')} · "
+                f"{report.get('entry_count', 0):,} internal files · {writer_text}"
+            )
+            table.setRowCount(len(state["entries"]))
+            for row, entry in enumerate(state["entries"]):
+                values = (
+                    entry.get("name", ""),
+                    f"{entry.get('size', 0):,} bytes",
+                    entry.get("type", ""),
+                    str(entry.get("offset", "")),
+                )
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    if column == 0:
+                        cell.setData(Qt.ItemDataRole.UserRole, entry.get("name", ""))
+                    table.setItem(row, column, cell)
+            select_scripts_button.setEnabled(bool(state["entries"]))
+            extract_button.setEnabled(bool(state["entries"]))
+            if state["worker"] is worker:
+                state["worker"] = None
+
+        def inspect_failed(message):
+            summary.setText(f"GARbro could not open this archive: {message}")
+            if state["worker"] is worker:
+                state["worker"] = None
+
+        worker.signals.finished.connect(inspected)
+        worker.signals.failed.connect(inspect_failed)
+        self.thread_pool.start(worker)
+        dialog.exec()
 
     def new_project_dialog(self):
         dialog = QDialog(self)
