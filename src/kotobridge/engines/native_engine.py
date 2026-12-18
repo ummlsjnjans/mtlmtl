@@ -58,6 +58,14 @@ ENGINE_DEFINITIONS: tuple[NativeEngineDefinition, ...] = (
 )
 
 _DEFINITIONS = {item.engine_id: item for item in ENGINE_DEFINITIONS}
+
+_EXTENSION_ENGINE_IDS = {}
+_EXACT_NAME_ENGINE_IDS = {}
+for _definition in ENGINE_DEFINITIONS:
+    if _definition.exact_file_name:
+        _EXACT_NAME_ENGINE_IDS[_definition.exact_file_name.casefold()] = _definition.engine_id
+    else:
+        _EXTENSION_ENGINE_IDS.setdefault(_definition.extension.casefold(), set()).add(_definition.engine_id)
 _SKIP_DIRS = {
     ".git", ".svn", "__pycache__", "node_modules", "www", "bg", "background",
     "backgrounds", "bgm", "cg", "char", "character", "characters", "cache",
@@ -110,16 +118,14 @@ def find_native_engine_candidates(folder: Path) -> list[NativeEngineDefinition]:
         relative_parts = {part.casefold() for part in path.relative_to(root).parts[:-1]}
         if suffix == ".xp3" and (path.parent == root or path.parent.name.casefold() == "data"):
             xp3_found = True
-        for definition in ENGINE_DEFINITIONS:
-            if definition.exact_file_name:
-                if leaf == definition.exact_file_name.casefold():
-                    found.add(definition.engine_id)
-            elif suffix == definition.extension:
-                if suffix == ".txt":
-                    if relative_parts & _TEXT_HINT_DIRS or any(token in leaf for token in ("scenario", "script", "message", "text")):
-                        txt_found = True
-                else:
-                    found.add(definition.engine_id)
+        exact_engine = _EXACT_NAME_ENGINE_IDS.get(leaf)
+        if exact_engine:
+            found.add(exact_engine)
+        if suffix == ".txt":
+            if relative_parts & _TEXT_HINT_DIRS or any(token in leaf for token in ("scenario", "script", "message", "text")):
+                txt_found = True
+        else:
+            found.update(_EXTENSION_ENGINE_IDS.get(suffix, ()))
 
         if suffix == ".map":
             map_found = True
