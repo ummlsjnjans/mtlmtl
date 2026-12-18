@@ -115,7 +115,7 @@ def test_xp3_refuses_encrypted_entries_and_unsafe_paths(tmp_path: Path):
     encrypted_path.write_bytes(build_xp3([
         ("scenario/start.ks", b"encrypted", False, True),
     ]))
-    with pytest.raises(Xp3ArchiveError, match="encrypted"):
+    with pytest.raises(Xp3ArchiveError, match="encryption or unsupported flags"):
         Xp3Archive.open(encrypted_path).read_entry("scenario/start.ks")
 
     unsafe_path = tmp_path / "unsafe.xp3"
