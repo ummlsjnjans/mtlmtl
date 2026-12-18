@@ -154,6 +154,76 @@ def test_malie_refuses_folder_with_no_valid_exec_resource(tmp_path: Path, monkey
         MalieAdapter().extract(root)
 
 
+def test_malie_probes_small_opaque_dat_as_raw_exec(tmp_path: Path, monkeypatch):
+    root = tmp_path / "SampleMalieGame"
+    data_dir = root / "data"
+    data_dir.mkdir(parents=True)
+    source = data_dir / "data5.dat"
+    source.write_bytes(b"opaque candidate that is actually a valid EXEC fixture")
+    original = source.read_bytes()
+
+    inspection = SimpleNamespace(
+        root=str(root),
+        engine="Malie System",
+        confidence="very-high",
+        executable=str(root / "malie.exe"),
+        has_data_directory=True,
+        data_archives=["data/data5.dat"],
+        resource_candidates=["data/data5.dat"],
+        loose_exec_files=[],
+    )
+    monkeypatch.setattr(
+        "kotobridge.engines.malie.inspect_malie_game_folder",
+        lambda folder: inspection,
+    )
+    host_calls = []
+
+    def fake_run_host(args, timeout=1800):
+        assert args[0] == "malie-extract"
+        assert Path(args[1]).read_bytes() == original
+        host_calls.append(args)
+        Path(args[2]).write_text(
+            '{"kind":"dialogue","index":4,"source":"こんにちは","context":"Malie dialogue"}\\n',
+            encoding="utf-8",
+        )
+        return {"success": True, "rows": 1}
+
+    monkeypatch.setattr("kotobridge.engines.malie._run_host", fake_run_host)
+    entries = MalieAdapter().extract(root)
+
+    assert len(entries) == 1
+    assert entries[0].source == "こんにちは"
+    assert entries[0].file == "data/data5.dat"
+    assert entries[0].locator == ["malie-vm", "data/data5.dat", "dialogue", 4]
+    assert len(host_calls) == 2
+    assert source.read_bytes() == original
+
+
+def test_malie_raw_exec_probe_skips_oversized_files(tmp_path: Path, monkeypatch):
+    root = tmp_path / "SampleMalieGame"
+    data_dir = root / "data"
+    data_dir.mkdir(parents=True)
+    oversized = data_dir / "data1.dat"
+    with oversized.open("wb") as stream:
+        stream.truncate(32 * 1024 * 1024 + 1)
+
+    invoked = False
+
+    def fake_run_host(args, timeout=1800):
+        nonlocal invoked
+        invoked = True
+        raise AssertionError("Oversized archives must never be passed to the raw EXEC parser.")
+
+    monkeypatch.setattr("kotobridge.engines.malie._run_host", fake_run_host)
+    found, diagnostics = MalieAdapter._probe_raw_exec_candidates(
+        root, ["data/data1.dat"]
+    )
+
+    assert found == []
+    assert invoked is False
+    assert any("exceeds the 32 MiB per-file limit" in item for item in diagnostics)
+
+
 def test_malie_rejects_unsafe_exec_locator_before_host_call(tmp_path: Path, monkeypatch):
     root = make_game(tmp_path)
     monkeypatch.setattr(

@@ -18,6 +18,9 @@ from kotobridge.placeholders import validate_protected_tokens
 
 _MAX_EXEC_ROWS = 500_000
 _SUPPORTED_EXEC_ARCHIVE_SIGNATURES = {b"LIB\0", b"LIBU"}
+_RAW_EXEC_PROBE_MAX_FILE_BYTES = 32 * 1024 * 1024
+_RAW_EXEC_PROBE_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+_RAW_EXEC_PROBE_MAX_FILES = 8
 
 
 def _safe_relative_only(relative: str) -> None:
@@ -139,6 +142,91 @@ class MalieAdapter(EngineAdapter):
             pair[0].casefold(),
         ))
         return found
+
+    @staticmethod
+    def _probe_raw_exec_candidates(
+        root: Path,
+        candidate_paths: list[str],
+    ) -> tuple[list[tuple[str, Path]], list[str]]:
+        """Try small opaque data files as loose EXEC, accepting only parser-verified files.
+
+        This fallback is deliberately bounded. Large game archives are inventoried but
+        never fed wholesale to the VM parser, and a file is accepted only when the
+        built-in parser completes its byte-identical round trip and exports text rows.
+        """
+        planned: list[tuple[int, str, Path]] = []
+        diagnostics: list[str] = []
+        seen: set[str] = set()
+        for relative in candidate_paths:
+            if not isinstance(relative, str) or relative.casefold() in seen:
+                continue
+            seen.add(relative.casefold())
+            suffix = Path(relative).suffix.casefold()
+            if suffix not in {".dat", ".bin", ".exec"}:
+                continue
+            try:
+                path = _safe_game_file(root, relative)
+                size = path.stat().st_size
+            except (OSError, ValueError) as exc:
+                diagnostics.append(f"{relative}: could not inspect candidate ({str(exc)[:160]}).")
+                continue
+            if size <= 0:
+                diagnostics.append(f"{relative}: skipped empty file.")
+                continue
+            if size > _RAW_EXEC_PROBE_MAX_FILE_BYTES:
+                diagnostics.append(
+                    f"{relative}: not tested as raw EXEC; {size:,} bytes exceeds the "
+                    f"{_RAW_EXEC_PROBE_MAX_FILE_BYTES // (1024 * 1024)} MiB per-file limit."
+                )
+                continue
+            planned.append((size, relative, path))
+
+        # Test the smallest candidates first. This prioritizes standalone script
+        # resources such as a compact data5.dat without reading multi-gigabyte packs.
+        planned.sort(key=lambda item: (item[0], item[1].casefold()))
+        selected: list[tuple[int, str, Path]] = []
+        total_bytes = 0
+        for size, relative, path in planned:
+            if len(selected) >= _RAW_EXEC_PROBE_MAX_FILES:
+                diagnostics.append(
+                    f"{relative}: not tested as raw EXEC; the "
+                    f"{_RAW_EXEC_PROBE_MAX_FILES}-file probe limit was reached."
+                )
+                continue
+            if total_bytes + size > _RAW_EXEC_PROBE_MAX_TOTAL_BYTES:
+                diagnostics.append(
+                    f"{relative}: not tested as raw EXEC; the combined probe size limit was reached."
+                )
+                continue
+            selected.append((size, relative, path))
+            total_bytes += size
+
+        found: list[tuple[str, Path]] = []
+        with tempfile.TemporaryDirectory(prefix="kotobridge-malie-raw-probe-") as temp_name:
+            workspace = Path(temp_name)
+            for index, (_size, relative, path) in enumerate(selected):
+                rows_path = workspace / f"probe-{index:04d}.jsonl"
+                try:
+                    report = _run_host(["malie-extract", str(path), str(rows_path)])
+                    rows = _read_jsonl(rows_path)
+                    if report.get("rows") is not None and int(report["rows"]) != len(rows):
+                        raise ValueError("The Malie host row count did not match its JSONL output.")
+                    if report.get("success") is True and rows:
+                        found.append((relative, path))
+                        diagnostics.append(
+                            f"{relative}: accepted as a loose EXEC by the built-in Malie VM parser "
+                            f"({len(rows):,} translatable rows; source file left unchanged)."
+                        )
+                    else:
+                        diagnostics.append(
+                            f"{relative}: not a loose EXEC (the parser returned no validated text rows)."
+                        )
+                except Exception as exc:
+                    message = " ".join(str(exc).split())[:200]
+                    diagnostics.append(
+                        f"{relative}: not a loose EXEC ({message or type(exc).__name__})."
+                    )
+        return found, diagnostics
 
     @staticmethod
     def _archives_with_exec(
@@ -309,12 +397,24 @@ class MalieAdapter(EngineAdapter):
 
         loose_execs = self._exec_files(game_root)
         profile_scan_details: list[str] = []
+        raw_exec_probe_details: list[str] = []
         archived_execs = self._archives_with_exec(
             game_root,
             inspection.data_archives or [],
             fail_if_no_exec=not loose_execs,
             profile_diagnostics=profile_scan_details,
         )
+        if not loose_execs and not archived_execs:
+            opaque_candidates = (
+                getattr(inspection, "resource_candidates", None)
+                or inspection.data_archives
+                or []
+            )
+            raw_execs, raw_exec_probe_details = self._probe_raw_exec_candidates(
+                game_root, opaque_candidates
+            )
+            loose_execs.extend(raw_execs)
+
         resource_count = len(loose_execs) + sum(len(names) for _, _, names in archived_execs)
         if resource_count == 0:
             archives = inspection.data_archives or []
@@ -340,11 +440,16 @@ class MalieAdapter(EngineAdapter):
                 f"Loose EXEC-name candidates: {len(loose_execs)}\n"
                 f"Archive candidates: {len(archives)}\n\n"
                 "Supported in this build: loose EXEC files, unencrypted LIB/LIBU archives, and profile-validated encrypted LIBP/LIBU "
-                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile and accepts a local Camellia/CFI profile in kotobridge-malie-profile.json. "
+                "archives that match a validated game profile. When no named EXEC or readable archive exists, KotoBridge also tests up to eight small .dat/.bin/.exec candidates (32 MiB each, 64 MiB combined) as raw EXEC and accepts them only after the built-in VM parser validates translatable rows. This build includes the Kaminoyu Camellia profile and accepts a local Camellia/CFI profile in kotobridge-malie-profile.json. "
                 "Other game-specific or opaque containers remain unsupported.\n\n"
                 + (
                     "Kaminoyu profile scan:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"
                     if profile_for_game(game_root) is not None and profile_scan_details
+                    else ""
+                )
+                + (
+                    "Small raw-EXEC content probe:\\n" + "\\n".join(f"  - {item}" for item in raw_exec_probe_details) + "\\n\\n"
+                    if raw_exec_probe_details
                     else ""
                 )
                 + "Resource inventory (names, sizes and signatures only; files were not modified):\n"
