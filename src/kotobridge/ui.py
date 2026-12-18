@@ -595,6 +595,7 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.warning(self, "Could not open game", str(exc))
 
+
     def _show_malie_scan_error(self, folder: Path, error: Exception, inspection=None):
         inspection = inspection or inspect_malie_game_folder(folder)
         candidate_lines: list[str] = []
@@ -613,7 +614,7 @@ class MainWindow(QMainWindow):
         archive_names = inspection.data_archives or []
         exec_names = inspection.loose_exec_files or []
         lines = [
-            "KotoBridge recognized Malie System from the game's executable, but it could not locate a script resource it can currently read.",
+            "KotoBridge identified Malie System from the game's executable, but could not extract a supported script resource.",
             "",
             f"Game folder: {folder}",
             f"Data folder: {'found' if inspection.has_data_directory else 'not found'}",
@@ -621,11 +622,22 @@ class MainWindow(QMainWindow):
             f"Possible archive/container candidates: {len(archive_names)}",
         ]
         if exec_names:
-            lines.extend([
+            lines.extend(["", "Loose EXEC candidates:"] + [f"  • {name}" for name in exec_names[:12]])
+        if archive_names:
+            lines.extend(["", "Archive candidates:"] + [f"  • {name}" for name in archive_names[:18]])
+        if candidate_lines:
+            lines.extend(
+                ["", "Other possible resource containers (not assumed to be archives):"]
+                + candidate_lines
+            )
+        if inspection.notes:
+            lines.extend(["", "Inspection notes:"] + [f"  • {note}" for note in inspection.notes[:8]])
+
+        lines.extend([
             "",
             "What this means:",
-            "• The executable was identified as Malie; script extraction has not succeeded.",
-            "• This build can parse loose EXEC files and EXEC entries inside unencrypted LIB/LIBU archives.",
+            "• Executable detection succeeded; script extraction did not.",
+            "• This build reads loose EXEC files and EXEC entries inside unencrypted LIB/LIBU archives.",
             "• Generic .dat/.bin files are inspected by signature. Unknown or encrypted containers are not guessed or rewritten.",
             "• No original game files were changed.",
             "",
@@ -637,15 +649,19 @@ class MainWindow(QMainWindow):
         dialog = QMessageBox(self)
         dialog.setIcon(QMessageBox.Icon.Warning)
         dialog.setWindowTitle("Malie detected · scripts not readable")
-        dialog.setText("KotoBridge identified Malie System, but did not find a script resource it can currently extract.")
-        dialog.setInformativeText("Engine detection succeeded; script extraction did not. Expand Details to see the resource inventory and signatures.")
+        dialog.setText(
+            "KotoBridge identified Malie System, but did not find a script resource this build can currently extract."
+        )
+        dialog.setInformativeText(
+            "Engine detection succeeded; script extraction did not. Expand Details to see the resource inventory and signatures."
+        )
         dialog.setDetailedText(details)
         copy_button = dialog.addButton("Copy diagnostics", QMessageBox.ButtonRole.ActionRole)
         dialog.addButton(QMessageBox.StandardButton.Close)
         dialog.exec()
         if dialog.clickedButton() is copy_button:
             QApplication.clipboard().setText(details)
-    
+
     def import_strings_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import strings", "", "Translation files (*.csv *.json)")
         if not path:
