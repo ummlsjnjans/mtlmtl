@@ -145,6 +145,7 @@ class MalieAdapter(EngineAdapter):
     ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]]:
         found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
         encrypted_without_profile: list[str] = []
+        validated_without_exec: list[tuple[str, tuple[str, ...]]] = []
         profile = profile_for_game(root)
 
         for relative in archive_paths:
@@ -160,6 +161,8 @@ class MalieAdapter(EngineAdapter):
                 exec_names = archive.exec_entries()
                 if exec_names:
                     found.append((relative, archive, exec_names))
+                else:
+                    validated_without_exec.append((relative, archive.files[:20]))
                 continue
 
             # Encrypted LIBP archives have no plaintext signature on disk. Only
@@ -188,6 +191,8 @@ class MalieAdapter(EngineAdapter):
                 exec_names = archive.exec_entries()
                 if exec_names:
                     found.append((relative, archive, exec_names))
+                else:
+                    validated_without_exec.append((relative, archive.files[:20]))
                 continue
 
             if signature == b"LIBP" or suffix == ".libp":
@@ -205,6 +210,16 @@ class MalieAdapter(EngineAdapter):
                 "KotoBridge found encrypted LIBP (Malie) candidates, but no matching game profile is available "
                 "to validate them. The extraction stopped rather than creating a partial translation. "
                 "Candidates: " + ", ".join(encrypted_without_profile[:12])
+            )
+        if not found and validated_without_exec:
+            details = []
+            for relative, names in validated_without_exec[:8]:
+                preview = ", ".join(names) if names else "(empty archive index)"
+                details.append(f"  - {relative}: {preview}")
+            raise ValueError(
+                "KotoBridge decrypted and validated the Malie archive index, but none of its entries matched "
+                "a supported EXEC script filename. It stopped instead of treating asset files as scripts.\n"
+                + "\n".join(details)
             )
         return found
 
