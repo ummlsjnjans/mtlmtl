@@ -39,6 +39,35 @@ jobs:
         run: |
           $report = & build/native/KotoBridge.EngineHost.exe catalog | ConvertFrom-Json
           if (-not $report.success -or $report.engines.Count -lt 25) { throw "Native engine catalog validation failed." }
+      - name: Validate Malie VM extraction and rebuild (temporary upstream fixture)
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP "malie-reference-EXEC.DAT"
+          $rows = Join-Path $env:RUNNER_TEMP "malie-reference-rows.jsonl"
+          $translatedRows = Join-Path $env:RUNNER_TEMP "malie-reference-translation.jsonl"
+          $rebuilt = Join-Path $env:RUNNER_TEMP "malie-reference-rebuilt.EXEC"
+          $recheckRows = Join-Path $env:RUNNER_TEMP "malie-reference-recheck.jsonl"
+          $sourceUri = "https://raw.githubusercontent.com/Gertram/MalieScriptEditor/a7e6bbf64e068b67961cb4bb0dc3feffcf3191a2/MSELibTest/EXEC.DAT"
+          try {
+            Invoke-WebRequest -Uri $sourceUri -OutFile $fixture
+            $before = (Get-FileHash -Algorithm SHA256 $fixture).Hash
+            $extract = & build/native/KotoBridge.EngineHost.exe malie-extract $fixture $rows | ConvertFrom-Json
+            if (-not $extract.success -or $extract.rows -lt 1) { throw "Malie extraction failed: $($extract.error)" }
+            $dialogue = Get-Content $rows | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.kind -eq "dialogue" } | Select-Object -First 1
+            if ($null -eq $dialogue) { throw "The Malie fixture contained no dialogue row." }
+            $dialogue.target = $dialogue.source + " [KotoBridge CI]"
+            $dialogue | ConvertTo-Json -Compress -Depth 8 | Set-Content -Path $translatedRows -Encoding utf8NoBOM
+            $insert = & build/native/KotoBridge.EngineHost.exe malie-insert $fixture $translatedRows $rebuilt | ConvertFrom-Json
+            if (-not $insert.success -or $insert.rows_applied -ne 1) { throw "Malie reinsertion failed: $($insert.error)" }
+            $recheck = & build/native/KotoBridge.EngineHost.exe malie-extract $rebuilt $recheckRows | ConvertFrom-Json
+            if (-not $recheck.success) { throw "The rebuilt Malie EXEC could not be parsed again: $($recheck.error)" }
+            $after = (Get-FileHash -Algorithm SHA256 $fixture).Hash
+            if ($before -ne $after) { throw "The original Malie fixture was modified." }
+            Write-Host "Malie VM integration passed: $($extract.rows) rows extracted; one dialogue row rebuilt and re-parsed."
+          }
+          finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $fixture,$rows,$translatedRows,$rebuilt,$recheckRows
+          }
       - name: Run Python tests
         run: python -m pytest -q
       - name: Build KotoBridge desktop app
