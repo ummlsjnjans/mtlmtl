@@ -24,6 +24,8 @@ internal static class EngineCatalog
         new("cyberworks", "Cyberworks C,system", "CSystem", ".a0"),
         new("kaguya", "KaGuYa", "Kaguya", ".dat", "message.dat"),
         new("kirikiri-ks", "KiriKiri KAG", "KirikiriKs", ".ks"),
+        new("kirikiri-ks-text", "KiriKiri KAG text scripts", "KirikiriKs", ".txt"),
+        new("artemis-text-txt", "Artemis text scripts (.txt)", "ArtemisTxt", ".txt"),
         new("kirikiri-tjs", "KiriKiri TJS", "KirikiriTjs", ".tjs"),
         new("kirikiri-tjs-compiled", "KiriKiri compiled TJS", "KirikiriTjsCompiled", ".tjs"),
         new("majiro", "Majiro", "Majiro", ".mjo"),
