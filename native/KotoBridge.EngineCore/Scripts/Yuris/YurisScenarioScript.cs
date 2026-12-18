@@ -147,7 +147,7 @@ namespace KotoBridge.EngineCore.Scripts.Yuris
                     outputFileStream.Write(new ReadOnlySpan<byte>(newScript.Array, 0, newScript.Count));
                 }
 
-                _encoding.EnsureExecutablePatched(location);
+                // KotoBridge keeps executable modifications disabled; only script data is staged.
             }
         }
 
