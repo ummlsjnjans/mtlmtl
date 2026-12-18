@@ -27,7 +27,6 @@ internal static class EngineCatalog
         new("kirikiri-ks-text", "KiriKiri KAG text scripts", "KirikiriKs", ".txt"),
         new("artemis-text-txt", "Artemis text scripts (.txt)", "ArtemisTxt", ".txt"),
         new("kirikiri-tjs", "KiriKiri TJS", "KirikiriTjs", ".tjs"),
-        new("kirikiri-tjs-compiled", "KiriKiri compiled TJS", "KirikiriTjsCompiled", ".tjs"),
         new("majiro", "Majiro", "Majiro", ".mjo"),
         new("musica", "Musica", "Musica", ".sc"),
         new("mware", "Mware", "Mware", ".nut"),
