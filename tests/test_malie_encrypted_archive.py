@@ -11,6 +11,10 @@ from kotobridge.engines.malie_camellia import (
     KAMINOYU_PROFILE,
     decrypt_block,
     encrypt_block,
+    _T1,
+    _T2,
+    _T3,
+    _T4,
 )
 from kotobridge.engines.malie import MalieAdapter
 
@@ -88,6 +92,21 @@ def build_encrypted_libp(files: list[tuple[str, bytes]], *, trim_final_padding: 
             plain[offset:offset + 16], offset, KAMINOYU_PROFILE
         )
     return bytes(encrypted)
+
+
+
+
+
+def test_camellia_sbox_tables_match_reference_byte_rotations():
+    # Fixed values from MalieDatPacker/camellia_tables.h. This is deliberately
+    # independent of encrypt/decrypt round trips, which could hide paired errors.
+    assert _T1[0] == 0x70707000
+    assert _T2[0] == 0x00E0E0E0
+    assert _T2[1] == 0x00050505
+    assert _T3[0] == 0x38003838
+    assert _T3[1] == 0x41004141
+    assert _T4[0] == 0x70700070
+    assert _T4[1] == 0x2C2C002C
 
 
 def test_kamino_camellia_block_cipher_round_trips_at_different_offsets():

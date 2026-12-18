@@ -141,7 +141,11 @@ class MalieAdapter(EngineAdapter):
 
     @staticmethod
     def _archives_with_exec(
-        root: Path, archive_paths: list[str], *, fail_if_no_exec: bool = False
+        root: Path,
+        archive_paths: list[str],
+        *,
+        fail_if_no_exec: bool = False,
+        profile_diagnostics: list[str] | None = None,
     ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]]:
         found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
         encrypted_without_profile: list[str] = []
@@ -187,12 +191,25 @@ class MalieAdapter(EngineAdapter):
                             f"Could not validate encrypted Malie archive {relative} with the "
                             f"{profile.name} profile: {exc}"
                         ) from exc
+                    if profile_diagnostics is not None:
+                        profile_diagnostics.append(
+                            f"{relative}: profile did not decrypt a LIBP header ({message})."
+                        )
                     continue
                 exec_names = archive.exec_entries()
                 if exec_names:
                     found.append((relative, archive, exec_names))
+                    if profile_diagnostics is not None:
+                        profile_diagnostics.append(
+                            f"{relative}: encrypted LIBP index validated; "
+                            f"{len(archive.files):,} entries, {len(exec_names):,} EXEC candidates."
+                        )
                 else:
                     validated_without_exec.append((relative, archive.files[:20]))
+                    if profile_diagnostics is not None:
+                        profile_diagnostics.append(
+                            f"{relative}: encrypted LIBP index validated, but no supported EXEC filename was found."
+                        )
                 continue
 
             if signature == b"LIBP" or suffix == ".libp":
@@ -267,8 +284,12 @@ class MalieAdapter(EngineAdapter):
             raise ValueError("The selected folder does not appear to contain a Malie System game.")
 
         loose_execs = self._exec_files(game_root)
+        profile_scan_details: list[str] = []
         archived_execs = self._archives_with_exec(
-            game_root, inspection.data_archives or [], fail_if_no_exec=not loose_execs
+            game_root,
+            inspection.data_archives or [],
+            fail_if_no_exec=not loose_execs,
+            profile_diagnostics=profile_scan_details,
         )
         resource_count = len(loose_execs) + sum(len(names) for _, _, names in archived_execs)
         if resource_count == 0:
@@ -294,11 +315,18 @@ class MalieAdapter(EngineAdapter):
                 f"Data directory: {'present' if getattr(inspection, 'has_data_directory', False) else 'not found'}\n"
                 f"Loose EXEC-name candidates: {len(loose_execs)}\n"
                 f"Archive candidates: {len(archives)}\n\n"
-                "Supported in this build: loose EXEC files and EXEC entries in unencrypted LIB/LIBU archives. "
-                "Encrypted LIBP and game-specific/opaque containers are not supported yet.\n\n"
-                "Resource inventory (names, sizes and signatures only; files were not modified):\n"
-                f"{resource_report}\n\n"
-                "This means engine detection succeeded but the game's script container layout is not identified yet. "
+                "Supported in this build: loose EXEC files, unencrypted LIB/LIBU archives, and encrypted LIBP "
+                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile; "
+                "generic .dat/.bin candidates are tested against it only when the selected game folder is named Kaminoyu. "
+                "Other game-specific or opaque containers remain unsupported.\n\n"
+                + (
+                    "Kaminoyu profile scan:\n" + "\\n".join(f"  - {item}" for item in profile_scan_details) + "\\n\\n"
+                    if profile_for_game(game_root) is not None and profile_scan_details
+                    else ""
+                )
+                + "Resource inventory (names, sizes and signatures only; files were not modified):\n"
+                + f"{resource_report}\n\n"
+                + "This means engine detection succeeded but the game's script container layout is not identified yet. "
                 "Do not rename or replace these files. The inventory above is the evidence needed to identify the correct archive format."
             )
 
