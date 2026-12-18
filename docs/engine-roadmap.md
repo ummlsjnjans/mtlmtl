@@ -12,16 +12,14 @@ AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, K
 
 ### Remaining engine work
 
-
-
 | Engine | Main formats / tools | Remaining work |
 |---|---|---|
 | Ren'Py | `.rpy`, `.rpyc`, `.rpa` | Improve conditional/multiline parsing and add compiled-only/packed archive workflows after representative-game validation |
 | Kirikiri / KAG | `.ks`, `.soc`, `.tjs`, `.xp3` | Add XP3 archive support; validate text encoding and less common scrambled variants |
 | TyranoScript | `data/scenario/*.ks`, `app.asar` | Patch only supported loose scenario files first; later add a safe ASAR extract/repack adapter |
 | NScripter | `.txt`, `.nsa`, `.sar`, `.dat` | Text extraction and archive patching with tested encoding preservation |
-| Artemis | `.asb`, `.ast`, `.pfs` | Integrate verified parser/repacker workflow |
-| CatSystem2 | `.cst`, `.int` | Investigate unencrypted text extraction and game-specific key limitations |
+| Artemis | `.asb`, `.ast`, `.art` | Validate archive profiles and lossless reinsertion against representative game editions |
+| CatSystem2 | `.cst`, `.int` | Verify the integrated `.cst` parser across game variants; investigate remaining `.int` resources and game-specific key limitations |
 | YU-RIS | indexed `.ybn` scripts, `.ypf` | Validate YU-RIS script profiles and implement additional YPF archive support where safe |
 
 ## Priority 2: RPG-style visual novels and engines
