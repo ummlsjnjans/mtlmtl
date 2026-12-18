@@ -348,14 +348,14 @@ class MalieAdapter(EngineAdapter):
                 written.append(relative)
 
             for archive_index, (archive_relative, internal_groups) in enumerate(sorted(archive_groups.items())):
+                source_archive_path = _safe_game_file(game_root, archive_relative)
+                current_archive = MalieArchive.open(source_archive_path)
                 _, exec_names = available_archives[archive_relative]
                 exec_lookup = {name.casefold() for name in exec_names}
                 replacements: dict[str, bytes] = {}
                 for exec_index, (internal_path, group) in enumerate(sorted(internal_groups.items())):
                     if internal_path.casefold() not in exec_lookup:
                         raise ValueError(f"Malie archive entry disappeared since extraction: {archive_relative}::{internal_path}")
-                    source_archive_path = _safe_game_file(game_root, archive_relative)
-                    current_archive = MalieArchive.open(source_archive_path)
                     original_exec = current_archive.read_entry(internal_path)
                     temp_exec = workspace / f"archive-original-{archive_index:04d}-{exec_index:04d}.dat"
                     rows_path = workspace / f"archive-{archive_index:04d}-{exec_index:04d}.jsonl"
@@ -369,8 +369,6 @@ class MalieAdapter(EngineAdapter):
                         raise RuntimeError(f"The Malie host did not create a regular rebuilt EXEC: {archive_relative}::{internal_path}.")
                     replacements[internal_path] = rebuilt_exec.read_bytes()
 
-                source_archive_path = _safe_game_file(game_root, archive_relative)
-                current_archive = MalieArchive.open(source_archive_path)
                 output_archive_path = output.joinpath(*PurePosixPath(archive_relative).parts)
                 output_archive_path.parent.mkdir(parents=True, exist_ok=True)
                 current_archive.write_rebuilt(output_archive_path, replacements)
