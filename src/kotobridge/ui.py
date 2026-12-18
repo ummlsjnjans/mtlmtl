@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from kotobridge.memory import TranslationMemory
 from kotobridge.project import Project
+from kotobridge.engines.native_engine import AmbiguousEngineError
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator, OllamaTranslator
 from kotobridge.translation import TranslationService
@@ -232,11 +233,31 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         try:
-            self.project = Project.scan(Path(folder))
+            try:
+                project = Project.scan(Path(folder))
+            except AmbiguousEngineError as ambiguity:
+                options = [
+                    f"{candidate.display_name}  ({candidate.engine_id})"
+                    for candidate in ambiguity.candidates
+                ]
+                selected, accepted = QInputDialog.getItem(
+                    self,
+                    "Choose the game's script engine",
+                    "Several built-in formats match this folder. Select the one used for the game's dialogue:",
+                    options,
+                    0,
+                    False,
+                )
+                if not accepted:
+                    return
+                index = options.index(selected)
+                project = Project.scan(Path(folder), ambiguity.candidates[index].engine_id)
+
+            self.project = project
             safe_name = self.project.game_folder.name.replace(" ", "_") or "game"
             self.project_file = PROJECT_DIR / f"{safe_name}.kotobridge.json"
             self._refresh_table()
-            self.status.setText("Extracted safely · Your original files have not been changed")
+            self.status.setText("Extracted safely · Original game files were not changed")
             self.save_project()
         except Exception as exc:
             QMessageBox.warning(self, "Could not open game", str(exc))
