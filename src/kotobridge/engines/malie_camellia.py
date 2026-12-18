@@ -57,8 +57,11 @@ def _build_sboxes():
     if len(_CAMELLIA_SBOX1) != 256:
         raise RuntimeError("Invalid Camellia S-box table.")
     s1 = _CAMELLIA_SBOX1
-    s2 = bytes(_rol32(value, 1) & 0xFF for value in s1)
-    s3 = bytes(_rol32(value, 7) & 0xFF for value in s1)
+    # The Malie lookup tables rotate individual S-box bytes, not 32-bit words.
+    # A 32-bit rotate followed by masking loses the carry bit from bit 7 and
+    # produces plausible but incorrect tables (round-trip tests alone miss it).
+    s2 = bytes(((value << 1) | (value >> 7)) & 0xFF for value in s1)
+    s3 = bytes(((value << 7) | (value >> 1)) & 0xFF for value in s1)
     s4 = bytes(s1[(index << 1) & 0xFF] for index in range(256))
     # Camellia's four byte-spread lookup tables, in the layout used by Malie.
     t1 = tuple(value * 0x01010100 for value in s1)
