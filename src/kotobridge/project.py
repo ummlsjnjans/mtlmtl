@@ -15,7 +15,19 @@ from kotobridge.patch_installer import BLOCKED_PATCH_SUFFIXES
 
 
 class Project:
-    def __init__(self, game_folder: Path, engine_id: str, engine_name: str, entries: list[TranslationEntry], source_file: Path | None = None, glossary: dict[str, str] | None = None, style_notes: str = ""):
+    def __init__(
+        self,
+        game_folder: Path,
+        engine_id: str,
+        engine_name: str,
+        entries: list[TranslationEntry],
+        source_file: Path | None = None,
+        glossary: dict[str, str] | None = None,
+        style_notes: str = "",
+        project_name: str | None = None,
+        source_language: str = "JA",
+        target_language: str = "EN-US",
+    ):
         self.game_folder = game_folder.resolve()
         self.engine_id = engine_id
         self.engine_name = engine_name
@@ -23,9 +35,21 @@ class Project:
         self.source_file = source_file.resolve() if source_file else None
         self.glossary = dict(glossary or {})
         self.style_notes = style_notes
+        default_name = self.source_file.stem if self.source_file else self.game_folder.name
+        self.project_name = (project_name or default_name or "Translation project").strip()
+        self.source_language = source_language or "JA"
+        self.target_language = target_language or "EN-US"
 
     @classmethod
-    def scan(cls, folder: Path, engine_id: str | None = None) -> "Project":
+    def scan(
+        cls,
+        folder: Path,
+        engine_id: str | None = None,
+        *,
+        project_name: str | None = None,
+        source_language: str = "JA",
+        target_language: str = "EN-US",
+    ) -> "Project":
         root = folder.expanduser().resolve()
         if not root.is_dir():
             raise ValueError("Select a valid game folder.")
@@ -36,14 +60,31 @@ class Project:
                 "For ambiguous formats such as .txt or .bin, choose the matching engine explicitly."
             )
         entries = adapter.extract(root)
-        return cls(root, adapter.engine_id, adapter.display_name, entries)
+        return cls(
+            root, adapter.engine_id, adapter.display_name, entries,
+            project_name=project_name,
+            source_language=source_language,
+            target_language=target_language,
+        )
 
     @classmethod
-    def scan_file(cls, path: Path) -> "Project":
+    def scan_file(
+        cls,
+        path: Path,
+        *,
+        project_name: str | None = None,
+        source_language: str = "JA",
+        target_language: str = "EN-US",
+    ) -> "Project":
         source_file = path.expanduser().resolve()
         file_format, entries = scan_strings_file(source_file)
         display = "CSV strings file" if file_format == "file-csv" else "JSON strings file"
-        return cls(source_file.parent, file_format, display, entries, source_file)
+        return cls(
+            source_file.parent, file_format, display, entries, source_file,
+            project_name=project_name,
+            source_language=source_language,
+            target_language=target_language,
+        )
 
     def save(self, path: Path) -> None:
         payload: dict[str, Any] = {
@@ -51,6 +92,9 @@ class Project:
             "game_folder": str(self.game_folder),
             "engine_id": self.engine_id,
             "engine_name": self.engine_name,
+            "project_name": self.project_name,
+            "source_language": self.source_language,
+            "target_language": self.target_language,
             "source_file": str(self.source_file) if self.source_file else None,
             "glossary": self.glossary,
             "style_notes": self.style_notes,
@@ -72,6 +116,9 @@ class Project:
             Path(payload["source_file"]) if payload.get("source_file") else None,
             payload.get("glossary", {}),
             payload.get("style_notes", ""),
+            payload.get("project_name"),
+            payload.get("source_language", "JA"),
+            payload.get("target_language", "EN-US"),
         )
 
 
