@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.0 — Standalone native engine core
+
+- Integrated 123 selected C# engine-core source files from VNTextPatch-net8 into `native/KotoBridge.EngineCore`, preserving the upstream MIT notice and attribution.
+- Added the KotoBridge EngineHost: a self-contained .NET 10 process used internally by the Python application for engine extraction/reinsertion. The release workflow bundles it inside KotoBridge; users do not install or launch VNTextPatch separately.
+- Added built-in engine catalog entries for AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks, KaGuYa, KiriKiri/KAG/TJS/SOC, Majiro, Musica, Mware, Propeller, Qlie, RealLive, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiro, Whale, and YU-RIS.
+- Added explicit format selection for ambiguous file extensions and safe script-file enumeration that skips symlinked/reparse-point content.
+- Converted plain-text KiriKiri TJS to KotoBridge's JSONL string pipeline; TJS source and compiled bytecode are dispatched internally.
+- Disabled automatic YU-RIS executable modification and retained the executable exclusion rules in installable translation patches.
+- Added native engine discovery/reinsertion tests and a Windows end-to-end TJS host round-trip test.
+- Switched to Qt Essentials rather than bundling unused WebEngine/PDF/3D modules to reduce the standalone app payload.
+- Updated the Windows workflow to build, validate, test, and bundle the internal native engine host.
+
+## 0.2.1 — Malie System identification
+
+- Added a read-only Malie System PE inspector (PE32/PE32+, import table, embedded engine markers).
+- Added shallow inventory for likely Malie LIB/LIBP/LIBU/DAT resources and `data/system/exec.dat`.
+- Added a Malie adapter that blocks extraction and patch writing until a real game archive/EXEC round trip is tested.
+- Documented the probable Kami no Yu target and Malie format research.
+
+## 0.2.0 — Visual-novel patch workflow
+
+- Re-centered the application on file-based visual-novel localization and English patch creation; no OCR or on-screen overlay workflow.
+- Added initial adapters for RPG Maker MV/MZ, Ren'Py, KAG/Kirikiri loose scripts, and TyranoScript.
+- Added JSON/CSV import, translation-only `.kbpatch` interchange, and installable translation-only ZIP patch generation.
+- Added patch application with source-hash preflight, payload integrity checks, backup creation, traversal/symlink/executable rejection, and rollback attempts.
+- Changed patch building to stage only engine-written changed files instead of copying or scanning unchanged game assets.
+- Added Ollama JSON batch translation, placeholder-preservation validation, local SQLite translation memory, glossary, and project style notes.
+- Added DeepL legacy Free and API Developer allowance checks.
+
+Development status: the .NET EngineCore build has passed on a Windows runner. The newest test run is checking the updated Python engine-aware project path and native host integration.
+
 ## 0.2.1 — Malie System identification
 
 - Added a read-only Malie System PE inspector (PE32/PE32+, import table, embedded engine markers).
