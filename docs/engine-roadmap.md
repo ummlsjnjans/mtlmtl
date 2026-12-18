@@ -2,17 +2,27 @@
 
 The list below is a development target, not a promise that every game using an engine will work. A supported adapter must be verified against representative sample files and pass a no-original-modification test plus an extraction/reinsertion round trip.
 
-## Priority 1: common visual-novel engines
+## Integrated native engines
 
-| Engine | Main formats / tools | Planned work |
+The core parser catalog is integrated in `native/KotoBridge.EngineCore`; KotoBridge's engine host is built into the Windows app. The roadmap below distinguishes parser integration from title-level testing and remaining archive formats.
+
+### Parser integration targets already present
+
+AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG/TJS, Majiro, Musica, Mware, Propeller, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, and YU-RIS.
+
+### Remaining engine work
+
+
+
+| Engine | Main formats / tools | Remaining work |
 |---|---|---|
-| Ren'Py | `.rpy`, `.rpyc`, `.rpa` | Handle conditional strings, multiline literals, source-map metadata, compiled-source workflows where legally and technically supported |
-| Kirikiri / KAG | `.ks`, `.tjs`, `.xp3` | Native XP3 archive support; add safe archive browsing and support common unencrypted/scrambled script variants |
+| Ren'Py | `.rpy`, `.rpyc`, `.rpa` | Improve conditional/multiline parsing and add compiled-only/packed archive workflows after representative-game validation |
+| Kirikiri / KAG | `.ks`, `.soc`, `.tjs`, `.xp3` | Add XP3 archive support; validate text encoding and less common scrambled variants |
 | TyranoScript | `data/scenario/*.ks`, `app.asar` | Patch only supported loose scenario files first; later add a safe ASAR extract/repack adapter |
 | NScripter | `.txt`, `.nsa`, `.sar`, `.dat` | Text extraction and archive patching with tested encoding preservation |
 | Artemis | `.asb`, `.ast`, `.pfs` | Integrate verified parser/repacker workflow |
 | CatSystem2 | `.cst`, `.int` | Investigate unencrypted text extraction and game-specific key limitations |
-| YU-RIS | `.ybn`, `.ypf` | Expand the VNTextPatch backend and verify archive rebuild paths |
+| YU-RIS | indexed `.ybn` scripts, `.ypf` | Validate YU-RIS script profiles and implement additional YPF archive support where safe |
 
 ## Priority 2: RPG-style visual novels and engines
 
