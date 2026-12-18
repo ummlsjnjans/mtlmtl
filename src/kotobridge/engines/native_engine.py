@@ -34,6 +34,7 @@ ENGINE_DEFINITIONS: tuple[NativeEngineDefinition, ...] = (
     NativeEngineDefinition("cyberworks", "Cyberworks C,system", ".a0"),
     NativeEngineDefinition("kaguya", "KaGuYa", ".dat", "message.dat"),
     NativeEngineDefinition("kirikiri-ks", "KiriKiri KAG", ".ks"),
+    NativeEngineDefinition("kirikiri-soc", "KiriKiri SOC", ".soc"),
     NativeEngineDefinition("kirikiri-ks-text", "KiriKiri KAG text scripts", ".txt", ambiguous=True),
     NativeEngineDefinition("artemis-text-txt", "Artemis text scripts (.txt)", ".txt", ambiguous=True),
     NativeEngineDefinition("kirikiri-tjs", "KiriKiri TJS", ".tjs", ambiguous=True),
