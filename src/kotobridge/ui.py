@@ -704,9 +704,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(location)
 
         description = QLabel(
-            "GARbro-derived format inventory. This scan reads filenames, file sizes, "
-            "and at most the first 64 bytes of each regular file. It does not open, "
-            "decrypt, decompress, preview, extract, or modify archive contents."
+            "This folder scan reads filenames, file sizes, and at most the first 64 bytes "
+            "of each regular file. Double-click a candidate to open it with GARbro's real "
+            "archive readers, or use More > Browse archive contents to choose an archive."
         )
         description.setObjectName("dialogNote")
         description.setWordWrap(True)
@@ -795,7 +795,7 @@ class MainWindow(QMainWindow):
         catalog_note.setObjectName("dialogNote")
         catalog_note.setWordWrap(True)
         catalog_layout.addWidget(catalog_note)
-        tabs.addTab(catalog_page, "GARbro catalogue")
+        tabs.addTab(catalog_page, "GARbro source inventory")
         layout.addWidget(tabs, 1)
 
         footer = QLabel(
