@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,12 +22,24 @@ def fake_inspection(root: Path, exec_paths: list[str] | None = None):
     )
 
 
+def _plain_lib_with_voice() -> bytes:
+    header = bytearray(16)
+    header[:4] = b"LIB\\0"
+    struct.pack_into("<h", header, 8, 1)
+    record = bytearray(0x30)
+    record[:9] = b"voice.ogg"
+    voice = b"unchanged voice data"
+    struct.pack_into("<I", record, 0x24, len(voice))
+    struct.pack_into("<I", record, 0x28, 16 + 0x30)
+    return bytes(header + record + voice)
+
+
 def make_game(tmp_path: Path) -> Path:
     root = tmp_path / "Kami no Yu"
     (root / "data" / "system").mkdir(parents=True)
     (root / "malie.exe").write_bytes(b"synthetic marker file")
     (root / "data" / "system" / "exec.dat").write_bytes(b"original EXEC bytes")
-    (root / "data" / "archive.lib").write_bytes(b"packed resources")
+    (root / "data" / "archive.lib").write_bytes(_plain_lib_with_voice())
     return root
 
 
