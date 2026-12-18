@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.8 — Encrypted Kaminoyu LIBU support
+
+- Added a profile-gated reader for Camellia-encrypted Malie LIBU archives, including nested Unicode-name directories and EXEC discovery.
+- Added append-only encrypted LIBU patch rebuilding: changed EXEC payloads are appended, affected index blocks are rewritten, untouched payload ciphertext is preserved, and output is reopened and verified.
+- The Kaminoyu scan now tests both encrypted LIBP and LIBU layouts instead of treating a non-LIBP header as a cipher failure.
+- Added synthetic nested-LIBU extraction, patch round-trip, ciphertext-preservation and adapter-scanner tests. The actual installed game's archive scan is still required to confirm which layout it uses.
+
 ## 0.3.7 — Kaminoyu Camellia profile fix
 
 - Fixed the Malie Camellia S-box generator to use 8-bit byte rotations, matching the published Malie lookup tables. The previous 32-bit rotations could pass paired round-trip tests while still failing to decrypt real game headers.
