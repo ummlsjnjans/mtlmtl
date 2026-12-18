@@ -735,6 +735,11 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        table.itemDoubleClicked.connect(
+            lambda item: self.browse_archive_contents_dialog(
+                Path(folder) / table.item(item.row(), 0).text()
+            )
+        )
         scan_layout.addWidget(table, 1)
         tabs.addTab(scan_page, "Scan results")
 
@@ -951,8 +956,11 @@ class MainWindow(QMainWindow):
                 name = entry["name"].replace("\\", "/")
                 suffix = Path(name).suffix.casefold()
                 leaf = Path(name).name.casefold()
-                is_exec = leaf == "exec" or (
-                    leaf.startswith("exec") and leaf[4:].split(".", 1)[0].isdigit()
+                stem = Path(leaf).stem
+                is_exec = (
+                    stem == "exec"
+                    or stem.startswith(("exec_", "exec-"))
+                    or (stem.startswith("exec") and stem[4:].isdigit())
                 )
                 if suffix in likely_extensions or is_exec:
                     table.selectRow(row)
