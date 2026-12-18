@@ -272,6 +272,19 @@ class MalieArchive:
             if temporary.exists():
                 temporary.unlink()
 
+    @staticmethod
+    def _copy_source_range(source: BinaryIO, destination: BinaryIO, start: int, length: int) -> None:
+        if start < 0 or length < 0:
+            raise MalieArchiveError("Invalid source range while rebuilding the Malie archive.")
+        source.seek(start)
+        remaining = length
+        while remaining:
+            chunk = source.read(min(1024 * 1024, remaining))
+            if not chunk:
+                raise MalieArchiveError("Truncated source data while rebuilding the Malie archive.")
+            destination.write(chunk)
+            remaining -= len(chunk)
+
     @classmethod
     def _write_directory(
         cls,
@@ -286,8 +299,28 @@ class MalieArchive:
         index_start = destination.tell()
         destination.write(b"\0" * (record_size * len(node.entries)))
 
-        output_records: list[bytes] = []
-        for entry in node.entries:
+        archive_end = node.base_offset + node.size
+        original_index_end = node.base_offset + 0x10 + record_size * len(node.entries)
+        previous_original_end = original_index_end
+        output_records: dict[int, bytes] = {}
+
+        # Keep the original payload ordering and copy any padding/gap bytes
+        # verbatim. Some game builds use aligned payload positions.
+        ordered_entries = sorted(node.entries, key=lambda item: (item.data_offset, item.name.casefold()))
+        for entry in ordered_entries:
+            if entry.data_offset < previous_original_end:
+                raise MalieArchiveError(
+                    f"Overlapping Malie archive entries detected around {entry.internal_path!r}."
+                )
+            if entry.data_offset > archive_end or entry.size > archive_end - entry.data_offset:
+                raise MalieArchiveError(
+                    f"Malie archive entry {entry.internal_path!r} exceeds its containing directory."
+                )
+
+            gap = entry.data_offset - previous_original_end
+            if gap:
+                cls._copy_source_range(source, destination, previous_original_end, gap)
+
             relative_offset = destination.tell() - base
             if entry.child is not None:
                 new_size = cls._write_directory(source, destination, entry.child, replacements)
@@ -295,14 +328,7 @@ class MalieArchive:
                 replacement = replacements.get(entry.internal_path.casefold())
                 if replacement is None:
                     new_size = entry.size
-                    source.seek(entry.data_offset)
-                    remaining = entry.size
-                    while remaining:
-                        chunk = source.read(min(1024 * 1024, remaining))
-                        if not chunk:
-                            raise MalieArchiveError(f"Truncated source entry while rebuilding {entry.internal_path!r}.")
-                        destination.write(chunk)
-                        remaining -= len(chunk)
+                    cls._copy_source_range(source, destination, entry.data_offset, entry.size)
                 else:
                     new_size = len(replacement)
                     destination.write(replacement)
@@ -319,19 +345,13 @@ class MalieArchive:
             else:
                 struct.pack_into("<I", record, 0x44, new_size)
                 struct.pack_into("<q", record, 0x48, relative_offset)
-            output_records.append(bytes(record))
+            output_records[id(entry)] = bytes(record)
+            previous_original_end = entry.data_offset + entry.size
 
-        # Preserve any unindexed trailing data attached to this directory.
-        original_end = node.base_offset + node.size
-        if node.max_used_end < original_end:
-            source.seek(node.max_used_end)
-            remaining = original_end - node.max_used_end
-            while remaining:
-                chunk = source.read(min(1024 * 1024, remaining))
-                if not chunk:
-                    raise MalieArchiveError("Truncated trailing data in the Malie archive.")
-                destination.write(chunk)
-                remaining -= len(chunk)
+        if previous_original_end < archive_end:
+            cls._copy_source_range(
+                source, destination, previous_original_end, archive_end - previous_original_end
+            )
 
         end = destination.tell()
         if node.format == "LIB":
@@ -346,7 +366,7 @@ class MalieArchive:
         destination.seek(base)
         destination.write(header)
         destination.seek(index_start)
-        for record in output_records:
-            destination.write(record)
+        for entry in node.entries:
+            destination.write(output_records[id(entry)])
         destination.seek(end)
         return end - base
