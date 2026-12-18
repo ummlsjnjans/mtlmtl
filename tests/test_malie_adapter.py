@@ -17,7 +17,7 @@ def fake_inspection(root: Path, exec_paths: list[str] | None = None):
         confidence="very-high",
         executable=str(root / "malie.exe"),
         data_archives=["data/archive.lib"],
-        loose_exec_files=list(exec_paths or ["data/system/exec.dat"]),
+        loose_exec_files=list(["data/system/exec.dat"] if exec_paths is None else exec_paths),
     )
 
 
