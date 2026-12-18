@@ -192,7 +192,7 @@ class MalieAdapter(EngineAdapter):
 
         if encrypted_without_profile:
             raise ValueError(
-                "KotoBridge found encrypted Malie LIBP candidates, but no matching game profile is available "
+                "KotoBridge found encrypted LIBP (Malie) candidates, but no matching game profile is available "
                 "to validate them. The extraction stopped rather than creating a partial translation. "
                 "Candidates: " + ", ".join(encrypted_without_profile[:12])
             )
