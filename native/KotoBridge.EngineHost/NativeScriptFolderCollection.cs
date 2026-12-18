@@ -8,6 +8,16 @@ namespace KotoBridge.EngineHost;
 
 internal sealed class NativeScriptFolderCollection : FolderScriptCollection
 {
+    private static readonly HashSet<string> SkippedDirectories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".git", ".svn", ".hg", "__pycache__", "node_modules",
+        "bg", "background", "backgrounds", "bgm", "cg", "char", "character",
+        "characters", "cache", "caches", "effect", "effects", "font", "fonts",
+        "image", "images", "movie", "movies", "music", "se", "sound", "sounds",
+        "voice", "voices", "video", "videos", "savedata", "save", "saves",
+        "screenshot", "screenshots", "thumbnail", "thumbnails", "temp", "tmp"
+    };
+
     private readonly string[] _scriptNames;
     private readonly string _format;
     private readonly string _extension;
@@ -59,29 +69,93 @@ internal sealed class NativeScriptFolderCollection : FolderScriptCollection
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException(root);
 
-        var options = new EnumerationOptions
+        var results = new List<string>();
+        var pending = new Stack<(string Path, int Depth)>();
+        pending.Push((root, 0));
+
+        while (pending.Count > 0)
         {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            ReturnSpecialDirectories = false,
-            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System,
-            MaxRecursionDepth = 40
-        };
+            var (current, depth) = pending.Pop();
 
-        string[] result = Directory.EnumerateFiles(root, "*", options)
-            .Where(path => exactFileName is not null
-                ? Path.GetFileName(path).Equals(exactFileName, StringComparison.OrdinalIgnoreCase)
-                : Path.GetExtension(path).Equals(extension, StringComparison.OrdinalIgnoreCase))
-            .Select(path => Path.GetRelativePath(root, path))
-            .Where(path => !Path.IsPathRooted(path) &&
-                           !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                                .Any(part => part is "." or ".."))
+            // Read candidate files before enqueuing subdirectories. Enumeration is
+            // intentionally bounded so corrupted or unusual games cannot make the
+            // host walk an unbounded number of files.
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(current))
+                {
+                    string leaf = Path.GetFileName(path);
+                    bool matches = exactFileName is not null
+                        ? leaf.Equals(exactFileName, StringComparison.OrdinalIgnoreCase)
+                        : Path.GetExtension(path).Equals(extension, StringComparison.OrdinalIgnoreCase);
+                    if (!matches)
+                        continue;
+
+                    string relative = Path.GetRelativePath(root, path);
+                    if (Path.IsPathRooted(relative) ||
+                        relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            .Any(part => part is "." or ".."))
+                        continue;
+
+                    results.Add(relative);
+                    if (results.Count > 100_000)
+                        throw new InvalidDataException(
+                            "The selected format matched more than 100,000 scripts. Narrow the selected folder.");
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                continue;
+            }
+
+            if (depth >= 40)
+                continue;
+
+            try
+            {
+                foreach (string directory in Directory.EnumerateDirectories(current))
+                {
+                    string name = Path.GetFileName(directory);
+                    if (SkippedDirectories.Contains(name))
+                        continue;
+
+                    FileAttributes attributes;
+                    try
+                    {
+                        attributes = File.GetAttributes(directory);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+                    catch (IOException)
+                    {
+                        continue;
+                    }
+
+                    if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.System)) != 0)
+                        continue;
+
+                    pending.Push((directory, depth + 1));
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Match EnumerationOptions.IgnoreInaccessible from the previous
+                // implementation, without abandoning the rest of the game tree.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // The game folder may be changing while it is inspected.
+            }
+        }
+
+        return results
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .Take(100_001)
             .ToArray();
-
-        if (result.Length > 100_000)
-            throw new InvalidDataException("The selected format matched more than 100,000 scripts. Narrow the selected folder.");
-        return result;
     }
 }
