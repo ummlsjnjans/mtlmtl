@@ -24,7 +24,7 @@ def fake_inspection(root: Path, exec_paths: list[str] | None = None):
 
 def _plain_lib_with_voice() -> bytes:
     header = bytearray(16)
-    header[:4] = b"LIB\\0"
+    header[:4] = bytes((76, 73, 66, 0))
     struct.pack_into("<h", header, 8, 1)
     record = bytearray(0x30)
     record[:9] = b"voice.ogg"
