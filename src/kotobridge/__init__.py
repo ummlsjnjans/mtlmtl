@@ -1,3 +1,3 @@
 """KotoBridge visual-novel localization and patching workbench."""
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"
