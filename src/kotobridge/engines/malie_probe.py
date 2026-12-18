@@ -223,7 +223,7 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
 
     def add_archive_candidate(item: Path) -> None:
         if item.is_file() and not item.is_symlink() and item.suffix.casefold() in {
-            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".pck"
+            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".pck", ".sdp"
         }:
             resolved = item.resolve()
             if resolved not in seen:
@@ -236,7 +236,7 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
         suffix = item.suffix.casefold()
         name = item.name.casefold()
         likely_suffix = suffix in {
-            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".xp3"
+            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".xp3", ".sdp"
         }
         likely_name = any(token in name for token in ("exec", "script", "scenario", "resource", "archive", "pack"))
         if not (likely_suffix or likely_name):
