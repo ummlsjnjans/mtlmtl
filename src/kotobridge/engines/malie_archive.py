@@ -437,6 +437,7 @@ class _EncryptedLibPEntry:
     name: str
     internal_path: str
     flags: int
+    index_record_index: int
     offset_index: int
     size: int
     data_offset: int = 0
@@ -463,6 +464,9 @@ class EncryptedMalieArchive:
         root: _EncryptedLibPDirectory,
         data_base: int,
         file_size: int,
+        header_data: bytes,
+        index_data: bytes,
+        offsets: list[int],
     ):
         self.path = path.expanduser().resolve()
         self.profile = profile
@@ -470,6 +474,10 @@ class EncryptedMalieArchive:
         self.format = "LIBP"
         self.data_base = data_base
         self.file_size = file_size
+        self.header_data = bytes(header_data)
+        self.index_data = bytes(index_data)
+        self.offsets = list(offsets)
+        self._index_count = len(index_data) // 0x20
         self._files: dict[str, _EncryptedLibPEntry] = {}
         for entry in self._walk_files(root):
             key = entry.internal_path.casefold()
@@ -531,9 +539,12 @@ class EncryptedMalieArchive:
         if not source.is_file() or source.is_symlink():
             raise MalieArchiveError("An encrypted Malie archive must be a regular, non-linked file.")
         file_size = source.stat().st_size
-        if file_size < 16 or file_size > MAX_ARCHIVE_BYTES or file_size % 16:
+        if (
+            file_size < 16 or file_size > MAX_ARCHIVE_BYTES
+            or file_size % 16 or file_size % profile.alignment
+        ):
             raise MalieArchiveError(
-                "The encrypted Malie archive size is outside the supported range or is not 16-byte aligned."
+                "The encrypted Malie archive size is outside the supported range or is not aligned to the profile's block/data alignment."
             )
         if profile.alignment < 1024 or profile.alignment & (profile.alignment - 1) or profile.alignment % 1024:
             raise MalieArchiveError("The selected Malie profile has an invalid data alignment.")
@@ -621,6 +632,7 @@ class EncryptedMalieArchive:
                             name=name,
                             internal_path=internal_path,
                             flags=flags,
+                            index_record_index=item_index,
                             offset_index=offset_index,
                             size=entry_size,
                             data_offset=data_offset,
@@ -637,6 +649,7 @@ class EncryptedMalieArchive:
                             name=name,
                             internal_path=internal_path,
                             flags=flags,
+                            index_record_index=item_index,
                             offset_index=offset_index,
                             size=entry_size,
                             child=child,
@@ -661,7 +674,7 @@ class EncryptedMalieArchive:
                     )
                 previous_end = end
 
-        return cls(source, profile, root, data_base, file_size)
+        return cls(source, profile, root, data_base, file_size, header, index_data, offsets)
 
     @staticmethod
     def _walk_files(directory: _EncryptedLibPDirectory):
@@ -754,7 +767,12 @@ class EncryptedMalieArchive:
         return bytes(record)
 
     def write_rebuilt(self, output: Path, replacements: dict[str, bytes]) -> None:
-        """Rebuild and re-encrypt an archive into a new file, then verify it."""
+        """Append changed payloads and update encrypted metadata in a new archive.
+
+        Existing ciphertext is copied byte-for-byte. Only the encrypted header,
+        directory index, offset table, and replacement script payloads are newly
+        generated; large untouched asset files are never decrypted/re-encrypted.
+        """
         target = output.expanduser().resolve()
         if target == self.path:
             raise MalieArchiveError("Encrypted Malie archive rebuilding never overwrites the source archive.")
@@ -772,103 +790,102 @@ class EncryptedMalieArchive:
         if not normalized:
             raise MalieArchiveError("No encrypted Malie archive entries were selected for replacement.")
 
+        new_index = bytearray(self.index_data)
+        new_offsets = list(self.offsets)
+        append_specs: list[tuple[_EncryptedLibPEntry, bytes, int]] = []
+
+        append_position = self._align_up(self.file_size, self.profile.alignment)
+        for key, data in normalized.items():
+            entry = self._files[key]
+            if len(data) > 0xFFFFFFFF:
+                raise MalieArchiveError(f"Replacement for {entry.internal_path!r} exceeds the LIBP 32-bit size field.")
+            if entry.index_record_index < 0 or (entry.index_record_index + 1) * 0x20 > len(new_index):
+                raise MalieArchiveError(f"Invalid index record for {entry.internal_path!r}.")
+            if entry.offset_index < 0 or entry.offset_index >= len(new_offsets):
+                raise MalieArchiveError(f"Invalid offset table index for {entry.internal_path!r}.")
+
+            if append_position < self.data_base or (append_position - self.data_base) % 0x400:
+                raise MalieArchiveError("The encrypted LIBP append offset is not 1 KiB aligned.")
+            offset_units = (append_position - self.data_base) // 0x400
+            if offset_units > 0xFFFFFFFF:
+                raise MalieArchiveError("The encrypted LIBP append offset exceeds its 32-bit table entry.")
+
+            record_offset = entry.index_record_index * 0x20
+            struct.pack_into("<I", new_index, record_offset + 0x1C, len(data))
+            new_offsets[entry.offset_index] = offset_units
+            append_specs.append((entry, data, append_position))
+
+            padded_size = self._align_up(len(data), self.profile.alignment)
+            append_position += padded_size
+
+        if append_position > MAX_ARCHIVE_BYTES:
+            raise MalieArchiveError("The rebuilt encrypted Malie archive would exceed the 2-GiB safety limit.")
+
+        index_count = len(new_index) // 0x20
+        offset_blob = b"".join(struct.pack("<I", value) for value in new_offsets)
+        clear_prefix = bytearray(self.data_base)
+        clear_prefix[:16] = self.header_data
+        clear_prefix[16:16 + len(new_index)] = new_index
+        offset_start = 16 + len(new_index)
+        clear_prefix[offset_start:offset_start + len(offset_blob)] = offset_blob
+        if index_count != self._index_count or len(offset_blob) != len(self.offsets) * 4:
+            raise MalieArchiveError("The encrypted LIBP metadata dimensions changed unexpectedly.")
+
+        encrypted_prefix = bytearray(len(clear_prefix))
+        for block_offset in range(0, len(clear_prefix), _BLOCK_SIZE):
+            encrypted_prefix[block_offset:block_offset + _BLOCK_SIZE] = encrypt_block(
+                clear_prefix[block_offset:block_offset + _BLOCK_SIZE],
+                block_offset,
+                self.profile,
+            )
+
         target.parent.mkdir(parents=True, exist_ok=True)
-        plain_path: Path | None = None
-        encrypted_path: Path | None = None
+        temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
-                mode="w+b", prefix=f".{target.name}.plain-", suffix=".tmp",
-                dir=target.parent, delete=False,
-            ) as plain:
-                plain_path = Path(plain.name)
+                mode="w+b",
+                prefix=f".{target.name}.kotobridge-",
+                suffix=".tmp",
+                dir=target.parent,
+                delete=False,
+            ) as destination:
+                temporary_path = Path(destination.name)
+                with self.path.open("rb") as original:
+                    # Preserve every original payload byte exactly as stored.
+                    remaining = self.file_size
+                    while remaining:
+                        chunk = original.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise MalieArchiveError("The encrypted source archive ended while copying.")
+                        destination.write(chunk)
+                        remaining -= len(chunk)
 
-            records: list[bytes | None] = [None]
-            files_order: list[_EncryptedLibPEntry] = []
-            replacement_sizes: dict[str, int] = {
-                key: len(value) for key, value in normalized.items()
-            }
+                # Replace only the encrypted metadata prefix.
+                destination.seek(0)
+                destination.write(encrypted_prefix)
+                destination.seek(self.file_size)
 
-            def fill_directory(directory: _EncryptedLibPDirectory, record_index: int, name: str) -> None:
-                children = sorted(directory.entries, key=lambda item: item.name.casefold())
-                child_start = len(records)
-                records.extend([None] * len(children))
-                records[record_index] = self._make_index_record(
-                    name, 0, child_start if children else 0, len(children)
-                )
-
-                for child_index, child in enumerate(children, child_start):
-                    if child.child is not None:
-                        records[child_index] = self._make_index_record(child.name, 0, 0, 0)
-                        continue
-                    file_sequence = len(files_order)
-                    files_order.append(child)
-                    replacement = normalized.get(child.internal_path.casefold())
-                    size = len(replacement) if replacement is not None else child.size
-                    if size > 0xFFFFFFFF:
-                        raise MalieArchiveError("An encrypted Malie LIBP file exceeds its 32-bit size field.")
-                    records[child_index] = self._make_index_record(child.name, 1, file_sequence, size)
-
-                for child_index, child in enumerate(children, child_start):
-                    if child.child is not None:
-                        fill_directory(child.child, child_index, child.name)
-
-            fill_directory(self.root, 0, "")
-            if len(records) > MAX_DIRECTORY_ENTRIES or len(files_order) != len(self._files):
-                raise MalieArchiveError("The rebuilt encrypted Malie LIBP index exceeds supported limits.")
-            if any(record is None for record in records):
-                raise MalieArchiveError("The rebuilt encrypted Malie LIBP index contains an incomplete record.")
-
-            file_offsets: list[int] = []
-            cursor = 0
-            for entry in files_order:
-                cursor = self._align_up(cursor, self.profile.alignment)
-                if cursor // 0x400 > 0xFFFFFFFF:
-                    raise MalieArchiveError("An encrypted Malie LIBP offset exceeds its 32-bit offset table.")
-                file_offsets.append(cursor // 0x400)
-                size = replacement_sizes.get(entry.internal_path.casefold(), entry.size)
-                cursor = self._align_up(cursor + size, self.profile.alignment)
-
-            index_blob = b"".join(record for record in records if record is not None)
-            offset_blob = b"".join(struct.pack("<I", value) for value in file_offsets)
-            data_base = self._align_up(0x10 + len(index_blob) + len(offset_blob), self.profile.alignment)
-            header = bytearray(0x10)
-            header[:4] = b"LIBP"
-            struct.pack_into("<II", header, 4, len(records), len(files_order))
-
-            with self.path.open("rb") as original, plain_path.open("wb") as destination:
-                destination.write(header)
-                destination.write(index_blob)
-                destination.write(offset_blob)
-                if destination.tell() > data_base:
-                    raise MalieArchiveError("The encrypted Malie LIBP header exceeded its aligned data offset.")
-                destination.write(b"\0" * (data_base - destination.tell()))
-
-                for entry, offset_units in zip(files_order, file_offsets):
-                    wanted = data_base + (offset_units << 10)
-                    if destination.tell() > wanted:
-                        raise MalieArchiveError("Encrypted Malie LIBP payload offsets are not monotonic.")
-                    destination.write(b"\0" * (wanted - destination.tell()))
-                    replacement = normalized.get(entry.internal_path.casefold())
-                    if replacement is None:
-                        self._copy_decrypted_payload(original, destination, entry)
-                    else:
-                        destination.write(replacement)
-                    aligned_end = self._align_up(destination.tell(), self.profile.alignment)
-                    destination.write(b"\0" * (aligned_end - destination.tell()))
+                for entry, data, expected_position in append_specs:
+                    if destination.tell() > expected_position:
+                        raise MalieArchiveError("Encrypted LIBP append offsets are not monotonic.")
+                    destination.write(b"\0" * (expected_position - destination.tell()))
+                    padded_size = self._align_up(len(data), self.profile.alignment)
+                    padded = data + b"\0" * (padded_size - len(data))
+                    if len(padded) % _BLOCK_SIZE:
+                        raise MalieArchiveError("A replacement EXEC payload is not block aligned after padding.")
+                    for block_offset in range(0, len(padded), _BLOCK_SIZE):
+                        destination.write(encrypt_block(
+                            padded[block_offset:block_offset + _BLOCK_SIZE],
+                            expected_position + block_offset,
+                            self.profile,
+                        ))
 
                 destination.flush()
                 os.fsync(destination.fileno())
 
-            fd, encrypted_name = tempfile.mkstemp(
-                prefix=f".{target.name}.encrypted-", suffix=".tmp", dir=target.parent
-            )
-            os.close(fd)
-            os.unlink(encrypted_name)
-            encrypted_path = Path(encrypted_name)
-            transform_file(plain_path, encrypted_path, self.profile, decrypt=False)
-
-            rebuilt = EncryptedMalieArchive.open(encrypted_path, self.profile)
-            if set(rebuilt._files) != set(self._files):
+            # Re-open and compare each changed entry before exposing the output.
+            rebuilt = EncryptedMalieArchive.open(temporary_path, self.profile)
+            if rebuilt.files != self.files:
                 raise MalieArchiveError("The rebuilt encrypted Malie LIBP file list changed unexpectedly.")
             for key, expected in normalized.items():
                 if rebuilt.read_entry(key) != expected:
@@ -882,13 +899,11 @@ class EncryptedMalieArchive:
             except FileExistsError:
                 raise FileExistsError(f"Encrypted Malie archive output already exists: {target}") from None
             try:
-                os.replace(encrypted_path, target)
-                encrypted_path = None
+                os.replace(temporary_path, target)
+                temporary_path = None
             except Exception:
                 target.unlink(missing_ok=True)
                 raise
         finally:
-            if plain_path is not None:
-                plain_path.unlink(missing_ok=True)
-            if encrypted_path is not None:
-                encrypted_path.unlink(missing_ok=True)
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
