@@ -169,7 +169,17 @@ class MalieAdapter(EngineAdapter):
                 try:
                     archive = EncryptedMalieArchive.open(archive_path, profile)
                 except MalieArchiveError as exc:
-                    if suffix in {".lib", ".libp"}:
+                    message = str(exc)
+                    # Generic .dat/.bin files are only ignored when they fail the
+                    # encrypted LIBP signature/size probe. Once the profile decrypts
+                    # a LIBP header, malformed indexes must stop extraction rather
+                    # than silently dropping a potentially script-bearing archive.
+                    probe_miss = (
+                        "did not decrypt to a Malie LIBP signature" in message
+                        or "not 16-byte block aligned" in message
+                        or "outside the supported range" in message
+                    )
+                    if suffix in {".lib", ".libp"} or not probe_miss:
                         raise ValueError(
                             f"Could not validate encrypted Malie archive {relative} with the "
                             f"{profile.name} profile: {exc}"
