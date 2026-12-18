@@ -590,6 +590,404 @@ class MainWindow(QMainWindow):
         if self.project is not None:
             self.stack.setCurrentWidget(self.editor_page)
 
+    @staticmethod
+    def _set_combo_data(combo: QComboBox, value: str):
+        index = combo.findData(value)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+    @staticmethod
+    def _safe_project_file_name(name: str) -> str:
+        safe = "".join(
+            char if char.isalnum() or char in " ._-" else "_"
+            for char in name
+        ).strip(" .")
+        return safe or "Translation project"
+
+    def _new_project_path(self, project_name: str) -> Path:
+        PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+        base = self._safe_project_file_name(project_name)
+        candidate = PROJECT_DIR / f"{base}.kotobridge.json"
+        suffix = 2
+        while candidate.exists():
+            candidate = PROJECT_DIR / f"{base} ({suffix}).kotobridge.json"
+            suffix += 1
+        return candidate
+
+    def new_project_dialog(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("New project")
+        dialog.setObjectName("newProjectDialog")
+        dialog.setMinimumWidth(560)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 22, 24, 20)
+        layout.setSpacing(9)
+
+        header = QHBoxLayout()
+        heading = QLabel("New project")
+        heading.setObjectName("dialogHeading")
+        header.addWidget(heading)
+        header.addStretch()
+        close_button = QPushButton("✕")
+        close_button.setObjectName("closeButton")
+        close_button.clicked.connect(dialog.reject)
+        header.addWidget(close_button)
+        layout.addLayout(header)
+
+        folder_label = QLabel("Game folder")
+        folder_label.setObjectName("dialogLabel")
+        layout.addWidget(folder_label)
+        folder_row = QHBoxLayout()
+        folder_edit = QLineEdit()
+        folder_edit.setReadOnly(True)
+        folder_edit.setPlaceholderText("Click Browse to pick the game's root folder")
+        folder_row.addWidget(folder_edit, 1)
+        browse_button = QPushButton("Browse")
+        browse_button.setObjectName("secondaryButton")
+        folder_row.addWidget(browse_button)
+        layout.addLayout(folder_row)
+
+        name_label = QLabel("Project name")
+        name_label.setObjectName("dialogLabel")
+        layout.addWidget(name_label)
+        name_edit = QLineEdit()
+        name_edit.setPlaceholderText("My translation")
+        layout.addWidget(name_edit)
+
+        language_row = QHBoxLayout()
+        source_column = QVBoxLayout()
+        source_label = QLabel("Source language")
+        source_label.setObjectName("dialogLabel")
+        source_combo = QComboBox()
+        for label, code in (("Japanese", "JA"), ("Chinese", "ZH"), ("Korean", "KO"), ("English", "EN")):
+            source_combo.addItem(label, code)
+        source_column.addWidget(source_label)
+        source_column.addWidget(source_combo)
+        target_column = QVBoxLayout()
+        target_label = QLabel("Target language")
+        target_label.setObjectName("dialogLabel")
+        target_combo = QComboBox()
+        for label, code in (("English", "EN-US"), ("Spanish", "ES"), ("French", "FR"), ("German", "DE"), ("Japanese", "JA")):
+            target_combo.addItem(label, code)
+        target_column.addWidget(target_label)
+        target_column.addWidget(target_combo)
+        language_row.addLayout(source_column, 1)
+        language_row.addLayout(target_column, 1)
+        layout.addLayout(language_row)
+
+        note = QLabel("Choose an installed game's root folder to detect its engine.")
+        note.setObjectName("dialogNote")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        footer = QHBoxLayout()
+        footer.addStretch()
+        cancel_button = QPushButton("Cancel")
+        cancel_button.setObjectName("secondaryButton")
+        cancel_button.clicked.connect(dialog.reject)
+        footer.addWidget(cancel_button)
+        create_button = QPushButton("Create project")
+        create_button.setObjectName("primaryButton")
+        create_button.setEnabled(False)
+        footer.addWidget(create_button)
+        layout.addLayout(footer)
+
+        state = {"folder": None}
+
+        def browse_folder():
+            selected = QFileDialog.getExistingDirectory(dialog, "Choose the game's root folder")
+            if not selected:
+                return
+            root = Path(selected)
+            state["folder"] = root
+            folder_edit.setText(str(root))
+            if not name_edit.text().strip():
+                name_edit.setText(root.name.replace("_", " "))
+            try:
+                adapter = detect_engine(root)
+                if adapter is not None:
+                    note.setText(f"Detected engine: {adapter.display_name}. Resources will be validated when you create the project.")
+                else:
+                    note.setText(
+                        "No built-in engine was confidently detected. You can still import CSV/JSON strings from Settings."
+                    )
+            except AmbiguousEngineError as ambiguity:
+                names = ", ".join(item.display_name for item in ambiguity.candidates)
+                note.setText(f"Possible script engines found: {names}. KotoBridge will ask you to choose the correct parser.")
+            except Exception as exc:
+                note.setText(f"Folder selected. Engine scan needs further validation: {exc}")
+            create_button.setEnabled(True)
+
+        def create_project():
+            root = state["folder"]
+            project_name = name_edit.text().strip()
+            source = source_combo.currentData()
+            target = target_combo.currentData()
+            if root is None:
+                note.setText("Choose the game's root folder first.")
+                return
+            if not project_name:
+                note.setText("Enter a project name.")
+                name_edit.setFocus()
+                return
+            if source == target:
+                note.setText("Source and target languages must be different.")
+                return
+            create_button.setEnabled(False)
+            create_button.setText("Scanning…")
+            note.setText("Detecting the engine and extracting supported script resources…")
+            QApplication.processEvents()
+            try:
+                try:
+                    project = Project.scan(
+                        root,
+                        project_name=project_name,
+                        source_language=source,
+                        target_language=target,
+                    )
+                except AmbiguousEngineError as ambiguity:
+                    options = [
+                        f"{candidate.display_name}  ({candidate.engine_id})"
+                        for candidate in ambiguity.candidates
+                    ]
+                    selected, accepted = QInputDialog.getItem(
+                        dialog,
+                        "Choose the game's script engine",
+                        "This folder contains shared or generic script extensions. Choose the engine used by this game:",
+                        options,
+                        0,
+                        False,
+                    )
+                    if not accepted:
+                        create_button.setEnabled(True)
+                        create_button.setText("Create project")
+                        note.setText("Choose the correct engine to continue.")
+                        return
+                    chosen = ambiguity.candidates[options.index(selected)]
+                    project = Project.scan(
+                        root,
+                        chosen.engine_id,
+                        project_name=project_name,
+                        source_language=source,
+                        target_language=target,
+                    )
+
+                self.project = project
+                self.project_file = self._new_project_path(project_name)
+                self.project.save(self.project_file)
+                self._refresh_table()
+                self._refresh_recent_projects()
+                self._show_editor_page()
+                self.status.setText(
+                    f"Project created · {project.engine_name} · Original game files were not changed"
+                )
+                dialog.accept()
+            except Exception as exc:
+                create_button.setEnabled(True)
+                create_button.setText("Create project")
+                note.setText(f"Project creation failed: {exc}")
+                QMessageBox.warning(dialog, "Could not create project", str(exc))
+
+        browse_button.clicked.connect(browse_folder)
+        create_button.clicked.connect(create_project)
+        dialog.exec()
+
+    def open_translation_queue(self):
+        if self.project is not None and self.project_file is not None:
+            self._save_project_quietly()
+        PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+        paths = sorted(
+            PROJECT_DIR.glob("*.kotobridge.json"),
+            key=lambda item: item.stat().st_mtime if item.exists() else 0,
+            reverse=True,
+        )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Translation queue")
+        dialog.setMinimumSize(560, 390)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(10)
+
+        heading = QLabel("Translation queue")
+        heading.setObjectName("dialogHeading")
+        layout.addWidget(heading)
+        description = QLabel("Choose a saved project to continue translating its pending lines.")
+        description.setObjectName("dialogNote")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        queue_list = QListWidget()
+        queue_list.setObjectName("recentProjects")
+        layout.addWidget(queue_list, 1)
+        pending_by_path: dict[str, int] = {}
+
+        for path in paths:
+            try:
+                saved = Project.load(path)
+                pending = sum(not entry.target.strip() for entry in saved.entries)
+                total = len(saved.entries)
+                title = saved.project_name or path.stem
+                item = QListWidgetItem(
+                    f"{title}    ·    {pending:,} pending of {total:,}    ·    {saved.engine_name}"
+                )
+                item.setToolTip(str(saved.game_folder))
+                item.setData(Qt.ItemDataRole.UserRole, str(path))
+                queue_list.addItem(item)
+                pending_by_path[str(path)] = pending
+            except Exception as exc:
+                item = QListWidgetItem(f"{path.stem}    ·    Could not read project")
+                item.setToolTip(str(exc))
+                item.setData(Qt.ItemDataRole.UserRole, str(path))
+                queue_list.addItem(item)
+                pending_by_path[str(path)] = 0
+
+        if not paths:
+            empty = QLabel("No saved projects are in the queue yet. Create a project first.")
+            empty.setObjectName("emptyState")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(empty)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close_button = QPushButton("Close")
+        close_button.setObjectName("secondaryButton")
+        close_button.clicked.connect(dialog.reject)
+        buttons.addWidget(close_button)
+        start_button = QPushButton("Open & translate")
+        start_button.setObjectName("primaryButton")
+        start_button.setEnabled(False)
+        buttons.addWidget(start_button)
+        layout.addLayout(buttons)
+
+        def update_selection():
+            item = queue_list.currentItem()
+            selected_path = item.data(Qt.ItemDataRole.UserRole) if item else None
+            start_button.setEnabled(bool(selected_path and pending_by_path.get(selected_path, 0) > 0))
+
+        def start_selected():
+            item = queue_list.currentItem()
+            selected_path = item.data(Qt.ItemDataRole.UserRole) if item else None
+            if not selected_path or pending_by_path.get(selected_path, 0) <= 0:
+                return
+            try:
+                path = Path(selected_path)
+                self.project = Project.load(path)
+                self.project_file = path
+                self._refresh_table()
+                self._show_editor_page()
+                dialog.accept()
+                self.translate_missing()
+            except Exception as exc:
+                QMessageBox.warning(dialog, "Could not open queued project", str(exc))
+
+        queue_list.currentItemChanged.connect(lambda *_: update_selection())
+        queue_list.itemDoubleClicked.connect(lambda *_: start_selected())
+        start_button.clicked.connect(start_selected)
+        if queue_list.count():
+            first_pending = next(
+                (index for index in range(queue_list.count())
+                 if pending_by_path.get(str(queue_list.item(index).data(Qt.ItemDataRole.UserRole)), 0) > 0),
+                0,
+            )
+            queue_list.setCurrentRow(first_pending)
+        update_selection()
+        dialog.exec()
+
+    def open_settings_dialog(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("KotoBridge settings")
+        dialog.setMinimumWidth(450)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(10)
+
+        heading = QLabel("Settings")
+        heading.setObjectName("dialogHeading")
+        layout.addWidget(heading)
+
+        provider_label = QLabel("Translation provider")
+        provider_label.setObjectName("dialogLabel")
+        layout.addWidget(provider_label)
+        provider_combo = QComboBox()
+        provider_combo.addItem("DeepL API", "deepl")
+        provider_combo.addItem("Argos · offline", "argos")
+        self._set_combo_data(provider_combo, self.provider.currentData())
+        layout.addWidget(provider_combo)
+
+        language_row = QHBoxLayout()
+        source_column = QVBoxLayout()
+        source_label = QLabel("Source language")
+        source_label.setObjectName("dialogLabel")
+        source_combo = QComboBox()
+        for label, code in (("Japanese", "JA"), ("Chinese", "ZH"), ("Korean", "KO"), ("English", "EN"), ("Auto detect", "auto")):
+            source_combo.addItem(label, code)
+        self._set_combo_data(source_combo, self.source_language.currentData())
+        source_column.addWidget(source_label)
+        source_column.addWidget(source_combo)
+        target_column = QVBoxLayout()
+        target_label = QLabel("Target language")
+        target_label.setObjectName("dialogLabel")
+        target_combo = QComboBox()
+        for label, code in (("English", "EN-US"), ("Japanese", "JA"), ("Chinese", "ZH"), ("Korean", "KO"), ("Spanish", "ES"), ("French", "FR"), ("German", "DE")):
+            target_combo.addItem(label, code)
+        self._set_combo_data(target_combo, self.target_language.currentData())
+        target_column.addWidget(target_label)
+        target_column.addWidget(target_combo)
+        language_row.addLayout(source_column, 1)
+        language_row.addLayout(target_column, 1)
+        layout.addLayout(language_row)
+
+        note = QLabel("DeepL keys are stored in your system credential store. Provider and language choices apply to this app session and the active project.")
+        note.setObjectName("dialogNote")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+        buttons = QHBoxLayout()
+        import_strings_button = QPushButton("Import CSV/JSON strings…")
+        import_strings_button.setObjectName("textButton")
+        import_strings_button.clicked.connect(lambda: (dialog.accept(), self.import_strings_file()))
+        buttons.addWidget(import_strings_button)
+        buttons.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("secondaryButton")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        save = QPushButton("Save settings")
+        save.setObjectName("primaryButton")
+        save.clicked.connect(dialog.accept)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._set_combo_data(self.provider, provider_combo.currentData())
+            self._set_combo_data(self.source_language, source_combo.currentData())
+            self._set_combo_data(self.target_language, target_combo.currentData())
+            self._project_languages_changed()
+
+    def show_about(self):
+        QMessageBox.about(
+            self,
+            "About KotoBridge",
+            "KotoBridge is a visual-novel translation and patching workbench.\n\n"
+            f"{len(ENGINE_DEFINITIONS)} built-in native script parser definitions are included, alongside "
+            "Malie System, RPG Maker MV/MZ, Ren’Py, TyranoScript, KiriKiri/KAG and CSV/JSON adapters.\n\n"
+            "Engine detection is not a guarantee that every game edition or encrypted archive is supported. "
+            "KotoBridge validates resource formats before extracting or rebuilding them, and keeps original game files untouched during project creation.",
+        )
+
+    def _project_languages_changed(self, *_args):
+        if not self.project:
+            return
+        self.project.source_language = str(self.source_language.currentData() or "JA")
+        self.project.target_language = str(self.target_language.currentData() or "EN-US")
+        self.table.setHorizontalHeaderLabels([
+            "#", "STATUS", "SPEAKER",
+            f"SOURCE ({self.project.source_language})",
+            f"TRANSLATION ({self.project.target_language})",
+        ])
+        if self.project_file is not None:
+            self.save_timer.start()
+
     def _refresh_recent_projects(self):
         if not hasattr(self, "recent_projects"):
             return
