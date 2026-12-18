@@ -1,140 +1,149 @@
 # KotoBridge
 
-**Free-first visual-novel localization and English patching studio.** KotoBridge extracts dialogue and character names from supported game files, translates them with local or optional online providers, lets you review every line, and rebuilds a translated copy or an installable patch ZIP.
+**A standalone visual-novel translation and English patching studio.** KotoBridge identifies game script formats, extracts dialogue and character names, translates and reviews every line, reinserts text with the matching engine parser, and creates delta-only game patches.
 
-KotoBridge edits game files and scripts. It is **not** an on-screen OCR translator.
+KotoBridge has its own application, translation workflow, project format, engine host, and patch installer. **Engine parsers are built into KotoBridge. There is no separate VNTextPatch installation, executable, or runtime download.**
 
-> Development build 0.2.1. Engine support is adapter-based and game-specific: an engine being listed by a backend does not guarantee every title made with it can be extracted without extra work.
+KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
+
+> Development build 0.3.0. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
-- Detects supported game layouts and extracts dialogue, narration, choices, character names, and selected UI strings.
-- Keeps source text, translations, file paths, stable entry identifiers, and context in a local project file.
-- Provides a searchable, editable translation table, untranslated-only filtering, auto-save, glossary, and project style notes.
-- Translates in batches with nearby dialogue context, protected placeholders, and a local SQLite translation memory.
-- Uses local Ollama models by default, with optional offline Argos Translate and guarded DeepL free allowances.
-- Exports a separate translated game copy for testing.
-- Builds a **translation-only installable ZIP patch** directly from engine adapter output. Only modified script/data files are staged and hashed; unchanged background, music, voice, and video assets are not packaged. Executables and common launcher/script files are excluded.
-- Exports a `.kbpatch` that contains translation data and source identifiers only. This is for sharing/reusing translation work, not an installable game patch.
+- Detects known game layouts and script formats, and asks you to choose when file extensions are ambiguous.
+- Extracts dialogue, narration, choices, character names, and selected UI strings into a searchable translation table.
+- Preserves source paths, stable entry identifiers, speaker context, placeholders, markup, and engine-specific serialization.
+- Translates in batches with nearby dialogue context, glossary/style notes, and local SQLite translation memory.
+- Supports local Ollama, optional offline Argos Translate, and guarded official DeepL free allowances.
+- Saves projects locally and exports a separate translated copy for testing.
+- Builds installable ZIP patches from only the changed script/data files. Unchanged images, music, voice, movies, and other game assets are not staged or packaged.
+- Verifies original-game hashes before applying a patch, creates backups, rejects unsafe paths and executable payloads, and attempts rollback if installation fails.
+- Exports a data-only `.kbpatch` for sharing translation work between KotoBridge projects. A `.kbpatch` is not an installable game patch.
 
-## Current engine support
+## Built-in engine support
 
-### Native KotoBridge adapters
+The parsers below are included in KotoBridge's native EngineCore library. The core includes the upstream engine-specific disassemblers, serializers, and reinsertion routines with KotoBridge integration and safety changes. It is not invoked as another program.
 
-| Engine / format | Current support | Important limits |
-|---|---|---|
-| RPG Maker MV / MZ | JSON databases, event dialogue, choices, common terms | XP/VX/VX Ace Marshal archives are not implemented yet |
-| Ren'Py | Loose `.rpy` scripts: dialogue, narration, menu choices, selected screen text; generated string tables | Compiled-only `.rpyc` games and some complex/multiline constructs are not supported yet |
-| KAG / Kirikiri | Loose `.ks` files in common scenario folders | Packed `.xp3` games are not claimed as patchable by the native adapter |
-| TyranoScript / TyranoBuilder | Loose `data/scenario/*.ks` scripts | `app.asar` and packed `.xp3` builds are not yet handled by the native adapter |
-| CSV / JSON | Import and export structured strings | These are string-table projects, not automatic engine detection |
-| Malie System | Read-only PE detection and shallow archive/EXEC inventory | Extraction/repacking is intentionally disabled until the exact game archive and EXEC files pass round-trip tests |
+| Engine | Built-in formats |
+|---|---|
+| AdvHD | `.ws2` |
+| ArcGameEngine | `.bin` |
+| Artemis | `.asb`, `.ast`, `.art`; explicit text mode for selected `.txt` files |
+| Buriko General Interpreter / Ethornell | `.bgi` |
+| CatSystem2 | `.cst` |
+| Cyberworks C,system | `.a0` |
+| KaGuYa | `message.dat` |
+| KiriKiri / KAG | `.ks`, `.soc`, and selected `.txt` scripts |
+| KiriKiri TJS | `.tjs` source and compiled scripts, selected internally by the file signature |
+| Majiro | `.mjo` |
+| Musica | `.sc` |
+| Mware | `.nut` |
+| Propeller / Stuff Script | `.msc` |
+| Qlie | `.s` |
+| RealLive | `.txt` |
+| Ren'Py | `.rpy` source and extracted string tables |
+| ShSystem | `.hst` |
+| Silky's / AI6WIN | `.map`, `.mes` |
+| Softpal | `script.src`, with its companion data files |
+| SystemNNN | `.nnn`, `.spt` |
+| TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
+| Whale | `.txt` |
+| YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
 
-### Malie System investigation
+KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
-KotoBridge can identify Malie System executables without running them. The probe reads PE headers, import names, and embedded product strings, then inventories likely root-level LIB/LIBP/LIBU/DAT files and `data/system/exec.dat`. It does not open or modify archives during detection.
+### Engine selection and format ambiguity
 
-The supplied `malie.exe` was confirmed as 32-bit PE32, imports `kDays.dll`, and contains an embedded `Malie System` string. The surrounding folder is named `Kaminoyu`, suggesting the target is *Kami no Yu*. A separate [malie-tool project](https://github.com/raavqs/malie-tool) lists Kami no Yu as a possible compatibility target and advertises LIB/LIBP/LIBU plus EXEC support; this is not a guarantee for every game edition. KotoBridge does not bundle that tool.
+Some formats share extensions. A `.txt` file can belong to RealLive, Whale, TmrHiro, KiriKiri, or Artemis; `.bin` files are not automatically assumed to be ArcGameEngine data. KotoBridge presents the applicable built-in choices instead of guessing. KiriKiri TJS uses its own signature check to distinguish source from compiled scripts.
 
-**Important:** Malie extraction, reinsertion, and playable patch generation are still disabled. The `data` folder and any actual LIB/LIBP/LIBU/EXEC resources were not included with the uploaded executable/screenshot, so the exact archive profile and script layout cannot yet be verified. See [the Malie investigation notes](docs/malie-kaminoyu.md).
+A format being recognized does not mean every title built with it is supported without adjustment. Packed XP3 archives, unusual encryption, game-specific script layouts, and some proprietary containers still need individual investigation. KotoBridge will not silently rewrite an unknown archive.
 
-### Optional multi-engine backend: VNTextPatch-net8
+### What is built in
 
-KotoBridge can call a separately installed [VNTextPatch-net8](https://github.com/rafael-vasconcellos/VNTextPatch-net8) executable for additional visual-novel formats. Its MIT-licensed backend advertises support for AdvHD, ArcGameEngine, Artemis, Buriko General Interpreter / Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, Kirikiri, Majiro, Musica, Mware, Propeller / Stuff Script, RealLive, Ren'Py, ShSystem, Silky's / AI6WIN, Qlie, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, and YU-RIS.
+- `native/KotoBridge.EngineCore/`: the integrated parser, disassembler, and reinsertion source.
+- `native/KotoBridge.EngineHost/`: the small internal host used by the Python application.
+- The Windows build publishes the host as a **self-contained** executable and bundles it in the KotoBridge app folder. Users do not install .NET or a separate engine program to run the release build.
+- The imported engine code retains its MIT license and attribution in [UPSTREAM-NOTICE.md](native/KotoBridge.EngineCore/UPSTREAM-NOTICE.md) and [UPSTREAM-LICENSE.txt](native/KotoBridge.EngineCore/UPSTREAM-LICENSE.txt).
 
-KotoBridge currently auto-detects a subset with distinctive file extensions (for example `.ws2`, `.asb`, `.ast`, `.cst`, `.a0`, `.mjo`, `.sc`, `.nut`, `.msc`, `.hst`, `.mes`, `.s`, `.spt`, `.nnn`, `.srp`, `.ybn`, `message.dat`, and `script.src`). Ambiguous formats such as generic `.txt` and `.bin` files are not guessed automatically. Some individual games still need custom parser settings or a clean folder containing only scenario files. The backend's advertised engine list is not a guarantee that every title can be extracted with default settings.
+The upstream project used as a source reference is [VNTextPatch-net8](https://github.com/rafael-vasconcellos/VNTextPatch-net8). Its parsers were integrated into KotoBridge's EngineCore; KotoBridge does not run its CLI or require its release downloads. KotoBridge's GUI, translation services, JSONL project bridge, app packaging, and safe delta patch installer are maintained here.
 
-#### Install the optional backend on Windows
+## Malie System investigation
 
-1. Download a Windows release from the [VNTextPatch-net8 releases page](https://github.com/rafael-vasconcellos/VNTextPatch-net8/releases).
-2. Extract it to a folder you control.
-3. Restart KotoBridge. It checks the command name `VNTextPatch.exe`, the standard `%LOCALAPPDATA%\Programs\VNTextPatch` install folder, and common user-local tool folders.
-4. To point to a custom location, set `KOTOBRIDGE_VNTPATH` to the full path of `VNTextPatch.exe` before starting KotoBridge.
+KotoBridge identifies Malie System executables using static PE inspection only; it does not run the game executable. The supplied `malie.exe` was identified as 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests the target is *Kami no Yu*.
 
-Example PowerShell session variable:
-
-```powershell
-$env:KOTOBRIDGE_VNTPATH = "C:\Tools\VNTextPatch\VNTextPatch.exe"
-python -m kotobridge
-```
-
-The optional backend is not bundled into KotoBridge. KotoBridge invokes its documented `extractlocal` and `insertlocal` commands using JSONL files; the translations and project management remain in KotoBridge.
+**Malie extraction and patch writing are not enabled yet.** The game's `data` folder and actual LIB/LIBP/LIBU/EXEC resources were not included with the supplied executable/screenshot. The exact archive profile and string layout must pass an extraction → reinsertion → copied-game validation round trip before patch export can be enabled. See [the Malie investigation notes](docs/malie-kaminoyu.md).
 
 ## Translation providers
 
 ### Local Ollama
 
-The default provider is Ollama. Install Ollama separately and download a model that fits your computer. KotoBridge currently defaults to `qwen2.5:7b`; set `KOTOBRIDGE_OLLAMA_MODEL` to another installed model. Models are not bundled. The source text stays local unless the model or user configuration sends it elsewhere.
+The default provider is Ollama. Install it separately and download a model that fits the computer. KotoBridge defaults to `qwen2.5:7b`; set `KOTOBRIDGE_OLLAMA_MODEL` to use another installed model. Models are not bundled.
 
 ### Argos Translate
 
-Argos is an optional offline provider. Install it with:
+Argos is an optional offline translation provider:
 
 ```powershell
 pip install -e ".[local-argos]"
 ```
 
-Then install the required Argos language pair. Quality and language coverage depend on the downloaded model.
+Install a suitable language pair using Argos Translate. Quality and language coverage depend on the selected model.
 
 ### DeepL API free allowance
 
-KotoBridge supports existing legacy API Free keys ending in `:fx` through `https://api-free.deepl.com`, and newer API Developer keys through `https://api.deepl.com`. For an unmarked Developer key, KotoBridge first checks DeepL's `/v2/usage` response, blocks accounts whose reported limit is above the free-tier range, and applies its own hard stop at 1,000,000 source characters total. If usage cannot be verified, it refuses to send the key. The Developer allowance is one-time and does not reset; once used, switch to a local provider. A user-upgraded paid account or subscription can have separate billing terms, so keep the account on the free Developer plan. KotoBridge does not provide unlimited online translation.
+KotoBridge supports existing legacy API Free keys ending in `:fx` through `https://api-free.deepl.com`, and newer API Developer keys through `https://api.deepl.com`. For an unmarked Developer key, KotoBridge checks DeepL's `/v2/usage` response, blocks accounts reporting a higher-than-free tier limit, and applies its own hard stop at 1,000,000 source characters. If usage cannot be verified, it refuses to send the key. Developer allowance is one-time and does not reset.
 
-### No fake unlimited-free service
-
-Unofficial public translation proxies can disappear, rate-limit, or change terms. KotoBridge will not pretend that a third-party endpoint is unlimited or guaranteed. Local translation is the reliable no-per-character-fee path, assuming the user already has the compute and model installed.
+KotoBridge does not claim that unofficial public translation proxies are unlimited or guaranteed. Local translation is the no-per-character-fee option when the model and compute are already available.
 
 ## Run from source on Windows
 
-The application source is under `src/kotobridge/`; tests are under `tests/`.
-
-1. Install Python 3.10 or newer.
-2. Open PowerShell in the repository directory.
-3. Run:
+Requirements for a source/developer build: Python 3.10+ and the .NET 10 SDK. The published Windows release bundles its native engine runtime, so end users do not need those development tools.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e .
+dotnet publish native/KotoBridge.EngineHost/KotoBridge.EngineHost.csproj --configuration Release --runtime win-x64 --self-contained true --output native/KotoBridge.EngineHost/bin/Release/net10.0/win-x64/publish
 python -m kotobridge
 ```
 
-To run the test suite:
+Run the test suite:
 
 ```powershell
 python -m pip install pytest
 python -m pytest -q
 ```
 
+The GitHub Actions workflow builds EngineCore, runs tests, bundles the native host into the PyInstaller app, and publishes a standalone Windows ZIP.
+
 ## Typical workflow
 
-1. Select **Open game folder**. KotoBridge detects a native adapter or an optional VNTextPatch-compatible file layout.
-2. Review the extracted source lines and character names. Check that the extraction contains dialogue rather than code, metadata, or unrelated strings.
-3. Set source/target languages, configure a translation provider, and add project glossary/style notes.
-4. Use **Translate missing**. Review and edit every result; automatic translation is a draft, not a guarantee of natural localization.
-5. Save the project. The local `.kotobridge.json` file stores translation work, not the game itself.
-6. Use **Export translated copy** for local testing.
-7. Use **Build installable .zip patch** to create a distributable patch containing only changed script/data files. KotoBridge stages those files directly, rather than copying every game asset.
-8. To install a patch, open **Patch > Apply installable ZIP patch**, select the patch and the matching original game folder, and confirm. KotoBridge verifies the original file hashes, creates a backup of every overwritten file, and refuses a mismatched game version before writing anything.
-9. Use **Export translation patch** to share only translated lines and source identifiers with another KotoBridge project. A `.kbpatch` is not a playable game patch.
+1. Select **Open game folder**. KotoBridge detects the project layout and available built-in script formats.
+2. When an extension is ambiguous, choose the engine matching the game. For YU-RIS, select the folder containing its `yst_list.ybn` index.
+3. Review extracted strings, speaker names, and file paths. Confirm the parser found dialogue rather than unrelated metadata or code before translating.
+4. Select source/target languages and a provider. Add project glossary and style notes for consistent character names and voice.
+5. Use **Translate missing**, then review and edit the results. Automatic translation is a draft, not a guarantee of natural localization.
+6. Save the project. The `.kotobridge.json` file stores translation work, not the game itself.
+7. Use **Export translated copy** for local testing, or **Build installable .zip patch** for a delta-only patch.
+8. To install a ZIP patch, use **Patch > Apply installable ZIP patch**, select the matching game folder, and confirm. KotoBridge checks the original file hashes and creates a backup before writing.
 
-## Safety and compatibility rules
+## Safety and compatibility
 
-- The original game folder is never modified by extraction, translation, or export. The separate patch-install action modifies it only after an explicit confirmation and complete preflight validation.
-- Unknown archives are not rewritten. A backend must pass extraction/reinsertion round-trip tests before it is advertised as supported.
-- Protected variables, markup, and engine tokens are checked before translations are written back.
-- The installable ZIP exporter asks each engine adapter to stage only changed script/data files, hashes those candidates against originals, omits unchanged files, and excludes executable/script-launcher extensions.
-- KotoBridge does not package original games, executables, audio, or artwork in a translation patch.
-- Do not distribute game files or assets unless you have the rights to do so. A translation patch should contain only the modified files needed to apply the translation.
-- Never commit API keys, local model credentials, private game files, or copyrighted game scripts to the public repository.
+- Opening, extracting, translating, and exporting do not modify the original game folder.
+- Patch installation modifies the selected game only after explicit confirmation and complete hash/path validation.
+- Protected variables, markup, and engine tokens are checked before text is written back.
+- Executables, launchers, and common script-launcher extensions are excluded from installable translation patches. KotoBridge also disables the upstream YU-RIS helper that would otherwise patch the game executable automatically.
+- Encrypted or unknown archives are not rewritten by guesswork.
+- Do not distribute original game assets or scripts unless you have the rights to do so. Translation patches should include only the changed files needed to apply the translation.
+- Never commit game files, private scripts, API keys, or local credentials to this repository.
 
 ## Development status
 
-The extraction, translation, project, patch-package, and patch-installer modules have automated tests. The GUI and Windows executable still need a real Windows launch/build test. The optional VNTextPatch executable integration is mocked in tests and has not yet been exercised against a real installed backend/game in this environment. Packed XP3, compiled-only Ren'Py, encrypted archives, Unity asset bundles, Unreal localization packages, and arbitrary proprietary containers are not implemented by the native adapters.
+The Python project, extraction bridge, translation editor, and delta patch installer have automated tests. The native C# engine host is built by Windows CI. Integrated parsers still need real-game round-trip testing across representative game editions; unit tests and format detection alone do not establish compatibility for every title.
 
-See [docs/malie-kaminoyu.md](docs/malie-kaminoyu.md) for the Malie-specific investigation and [docs/engine-roadmap.md](docs/engine-roadmap.md) for planned adapters and compatibility targets.
+See [the engine roadmap](docs/engine-roadmap.md), [the format research notes](docs/research.md), and the upstream source attribution files in `native/KotoBridge.EngineCore/`.
 
 ## License
 
-KotoBridge source is MIT-licensed. External tools, models, providers, and game files remain under their own licenses and terms; their inclusion or availability is not implied by the KotoBridge license.
+KotoBridge application code is MIT-licensed. Integrated upstream engine code retains its MIT attribution and license notice. External translation providers, optional models, and game files remain under their own terms.
