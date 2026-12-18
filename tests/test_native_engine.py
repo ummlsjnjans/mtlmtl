@@ -104,7 +104,7 @@ def test_native_engine_extract_maps_structured_yuris_caption(tmp_path: Path, mon
     def fake_run(args, timeout=1800):
         scripts_dir = Path(args[2])
         (scripts_dir / "config.jsonl").write_text(
-            '{"format":"vntextpatch.yuris-config.v2","caption":"ゲーム設定"}\\n',
+            '{"format":"vntextpatch.yuris-config.v2","caption":"ゲーム設定"}\n',
             encoding="utf-8",
         )
         return {"success": True, "files": ["config.jsonl"], "errors": []}
