@@ -1013,8 +1013,12 @@ class MainWindow(QMainWindow):
         for path in paths:
             try:
                 saved = Project.load(path)
-                name = saved.source_file.stem if saved.source_file else saved.game_folder.name
-                detail = f"{saved.engine_name}  ·  {len(saved.entries):,} strings"
+                name = saved.project_name
+                pending = sum(not entry.target.strip() for entry in saved.entries)
+                detail = (
+                    f"{saved.engine_name}  ·  {saved.source_language} → {saved.target_language}  ·  "
+                    f"{pending:,} pending / {len(saved.entries):,} strings"
+                )
                 tooltip = str(saved.game_folder)
             except Exception as exc:
                 name = path.stem.replace(".kotobridge", "")
@@ -1299,7 +1303,9 @@ class MainWindow(QMainWindow):
         edited = sum(getattr(entry, "status", "") == "edited" for entry in entries)
         pending = sum(not entry.target.strip() for entry in entries)
 
-        project_name = self.project.source_file.stem if self.project.source_file else self.project.game_folder.name
+        project_name = self.project.project_name
+        self._set_combo_data(self.source_language, self.project.source_language)
+        self._set_combo_data(self.target_language, self.project.target_language)
         self.project_heading.setText(project_name or "Translation project")
         self.project_subtitle.setText(str(self.project.game_folder))
         self.engine_label.setText(self.project.engine_name)
