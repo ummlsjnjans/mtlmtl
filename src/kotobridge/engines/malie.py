@@ -141,7 +141,7 @@ class MalieAdapter(EngineAdapter):
 
     @staticmethod
     def _archives_with_exec(
-        root: Path, archive_paths: list[str]
+        root: Path, archive_paths: list[str], *, fail_if_no_exec: bool = False
     ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]]:
         found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
         encrypted_without_profile: list[str] = []
@@ -211,14 +211,15 @@ class MalieAdapter(EngineAdapter):
                 "to validate them. The extraction stopped rather than creating a partial translation. "
                 "Candidates: " + ", ".join(encrypted_without_profile[:12])
             )
-        if not found and validated_without_exec:
+        if fail_if_no_exec and not found and validated_without_exec:
             details = []
             for relative, names in validated_without_exec[:8]:
                 preview = ", ".join(names) if names else "(empty archive index)"
                 details.append(f"  - {relative}: {preview}")
             raise ValueError(
-                "KotoBridge decrypted and validated the Malie archive index, but none of its entries matched "
-                "a supported EXEC script filename. It stopped instead of treating asset files as scripts.\n"
+                "KotoBridge decrypted and validated the Malie archive index, but could not find a script resource "
+                "it can currently read: no entries matched a supported EXEC script filename. "
+                "It stopped instead of treating asset files as scripts.\n"
                 + "\n".join(details)
             )
         return found
@@ -266,7 +267,9 @@ class MalieAdapter(EngineAdapter):
             raise ValueError("The selected folder does not appear to contain a Malie System game.")
 
         loose_execs = self._exec_files(game_root)
-        archived_execs = self._archives_with_exec(game_root, inspection.data_archives or [])
+        archived_execs = self._archives_with_exec(
+            game_root, inspection.data_archives or [], fail_if_no_exec=not loose_execs
+        )
         resource_count = len(loose_execs) + sum(len(names) for _, _, names in archived_execs)
         if resource_count == 0:
             archives = inspection.data_archives or []

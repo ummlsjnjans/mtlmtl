@@ -212,4 +212,4 @@ def test_encrypted_libp_rebuild_encrypts_alignment_gap_before_appending(tmp_path
     gap = output_bytes[original_size:append_start]
     assert len(gap) % 16 == 0
     for offset in range(0, len(gap), 16):
-        assert decrypt_block(gap[offset:offset + 16], original_size + offset, KAMINOYU_PROFILE) == b"\\0" * 16
+        assert decrypt_block(gap[offset:offset + 16], original_size + offset, KAMINOYU_PROFILE) == bytes(16)
