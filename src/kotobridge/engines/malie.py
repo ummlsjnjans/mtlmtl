@@ -237,7 +237,7 @@ class MalieAdapter(EngineAdapter):
             resource_report = "\n".join(candidate_details) if candidate_details else "  - No likely .dat/.bin/.lib/.pak resource candidates were inventoried."
             raise ValueError(
                 "Malie System was detected from the executable, but KotoBridge could not find a script resource it can currently read.\n\n"
-                f"Data directory: {'present' if inspection.has_data_directory else 'not found'}\n"
+                f"Data directory: {'present' if getattr(inspection, 'has_data_directory', False) else 'not found'}\n"
                 f"Loose EXEC-name candidates: {len(loose_execs)}\n"
                 f"Archive candidates: {len(archives)}\n\n"
                 "Supported in this build: loose EXEC files and EXEC entries in unencrypted LIB/LIBU archives. "
