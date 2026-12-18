@@ -1174,9 +1174,10 @@ class MainWindow(QMainWindow):
             return
         try:
             self.project = Project.scan_file(Path(path))
-            safe_name = self.project.source_file.stem.replace(" ", "_")
-            self.project_file = PROJECT_DIR / f"{safe_name}.kotobridge.json"
+            self.project_file = self._new_project_path(self.project.project_name)
+            self.project.save(self.project_file)
             self._refresh_table()
+            self._refresh_recent_projects()
             self._show_editor_page()
             self.status.setText("Imported structured strings · Original file is unchanged")
             self.save_project()
@@ -1185,8 +1186,9 @@ class MainWindow(QMainWindow):
 
     def import_patch(self):
         if not self.project:
-            QMessageBox.information(self, "No project", "Open the same game version first, then import its .kbpatch translation data.")
-            return
+            self.open_project()
+            if not self.project:
+                return
         path, _ = QFileDialog.getOpenFileName(self, "Import KotoBridge translation data", "", "KotoBridge patches (*.kbpatch)")
         if not path:
             return
@@ -1205,7 +1207,7 @@ class MainWindow(QMainWindow):
         if not self.project:
             QMessageBox.information(self, "No project", "Open a game project first.")
             return
-        project_name = self.project.source_file.stem if self.project.source_file else self.project.game_folder.name
+        project_name = self.project.project_name
         default_path = str(PROJECT_DIR / f"{project_name}_{self.target_language.currentData().lower()}.kbpatch")
         path, _ = QFileDialog.getSaveFileName(self, "Export translation data (not an installable game patch)", default_path, "KotoBridge patches (*.kbpatch)")
         if not path:
@@ -1227,7 +1229,7 @@ class MainWindow(QMainWindow):
         if not self.project:
             QMessageBox.information(self, "No project", "Open a game folder first.")
             return
-        project_name = self.project.game_folder.name or "visual_novel"
+        project_name = self.project.project_name or "visual_novel"
         default_path = str(PROJECT_DIR / f"{project_name}_{self.target_language.currentData().lower()}_patch.zip")
         path, _ = QFileDialog.getSaveFileName(
             self, "Build installable translation patch", default_path, "ZIP translation patches (*.zip)"
@@ -1556,11 +1558,15 @@ class MainWindow(QMainWindow):
         if not self.project:
             return
         if self.project_file is None:
-            path, _ = QFileDialog.getSaveFileName(self, "Save project", str(PROJECT_DIR), "KotoBridge project (*.kotobridge.json)")
+            default_path = self._new_project_path(self.project.project_name)
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Save project", str(default_path), "KotoBridge project (*.kotobridge.json)"
+            )
             if not path:
                 return
             self.project_file = Path(path)
         self.project.save(self.project_file)
+        self._refresh_recent_projects()
         self.status.setText(f"Saved · {self.project_file.name}")
 
     def edit_glossary(self):
@@ -1695,8 +1701,8 @@ class MainWindow(QMainWindow):
             return
         try:
             target = self.target_language.currentData()
-            project_name = self.project.source_file.stem if self.project.source_file else self.project.game_folder.name
-            folder_name = f"{project_name}_{target.lower()}_translated"
+            project_name = self.project.project_name
+            folder_name = f"{self._safe_project_file_name(project_name)}_{target.lower()}_translated"
             output_path = Path(parent) / folder_name
             self.project.export(output_path, target)
             QMessageBox.information(self, "Export complete", f"A translated copy was created at:\n{output_path}\n\nThe original game folder was not modified.")
