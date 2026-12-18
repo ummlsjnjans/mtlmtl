@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 from typing import Protocol
 
 import requests
@@ -68,7 +67,7 @@ class DeepLTranslator:
                 raise RuntimeError(
                     f"The DeepL free Developer allowance would be exceeded by this batch "
                     f"({used:,} used + {requested:,} requested, {limit:,} total). "
-                    "KotoBridge stopped before sending it. Switch to a local provider for the remaining lines."
+                    "KotoBridge stopped before sending it. Switch to the offline Argos provider if you have the required language pair installed."
                 )
             remaining = (used, requested)
 
@@ -89,7 +88,7 @@ class DeepLTranslator:
         )
         if response.status_code == 456:
             raise RuntimeError(
-                "DeepL's character allowance was reached. KotoBridge stopped; use a local provider for remaining lines."
+                "DeepL's character allowance was reached. KotoBridge stopped; use the offline Argos provider if you have the required language pair installed."
             )
         response.raise_for_status()
         body = response.json()
@@ -101,96 +100,6 @@ class DeepLTranslator:
             used, requested = remaining
             self._developer_chars_used = used + requested
         return output
-
-
-@dataclass
-class OllamaTranslator:
-    model: str = "qwen2.5:7b"
-    base_url: str = "http://localhost:11434"
-    timeout: int = 240
-    max_batch_size: int = 8
-
-    def _language_name(self, code: str) -> str:
-        language_names = {
-            "JA": "Japanese", "ZH": "Simplified Chinese", "KO": "Korean",
-            "EN": "English", "EN-US": "English", "EN-GB": "English",
-            "ES": "Spanish", "FR": "French", "DE": "German",
-        }
-        return language_names.get(code.upper(), code)
-
-    def translate(self, texts: list[str], source_language: str, target_language: str) -> list[str]:
-        return self.translate_with_context(texts, ["" for _ in texts], source_language, target_language)
-
-    def translate_with_context(
-        self,
-        texts: list[str],
-        contexts: list[str],
-        source_language: str,
-        target_language: str,
-        glossary: dict[str, str] | None = None,
-        style_notes: str = "",
-    ) -> list[str]:
-        if len(texts) != len(contexts):
-            raise ValueError("Translation context count does not match the text count.")
-        if not texts:
-            return []
-
-        source_name = self._language_name(source_language)
-        target_name = self._language_name(target_language)
-        glossary = glossary or {}
-        glossary_text = "\n".join(f"- {src} => {dst}" for src, dst in glossary.items())
-        items = [
-            {"id": index + 1, "source": text, "context": context.strip()[:1200]}
-            for index, (text, context) in enumerate(zip(texts, contexts))
-        ]
-
-        prompt_parts = [
-            f"You are a professional visual-novel localization translator. Translate every source item from {source_name} to natural, fluent {target_name}.",
-            "Translate faithfully; do not summarize, censor, embellish, or omit meaning. Preserve the speaker's personality, emotional tone, and distinctions between characters. Use each item's context only to resolve ambiguity; do not translate its context.",
-            "Preserve all KOTOBRIDGEPLACEHOLDER tokens exactly and in the same order inside each corresponding translation. Do not translate or alter these tokens. Preserve meaningful line breaks and punctuation.",
-            "Return a single JSON object with exactly one key named translations. Its value must be an array of strings in the same order as the input items. Do not add explanations, IDs, markdown, or any other keys.",
-        ]
-        if style_notes.strip():
-            prompt_parts.append("PROJECT STYLE GUIDE:\n" + style_notes.strip()[:5000])
-        if glossary_text:
-            prompt_parts.append("REQUIRED GLOSSARY (use these exact renderings):\n" + glossary_text[:8000])
-        prompt_parts.append("INPUT ITEMS (JSON):\n" + json.dumps(items, ensure_ascii=False))
-        prompt = "\n\n".join(prompt_parts)
-
-        response = requests.post(
-            f"{self.base_url.rstrip('/')}/api/chat",
-            json={
-                "model": self.model,
-                "stream": False,
-                "format": "json",
-                "options": {"temperature": 0.2},
-                "messages": [{"role": "user", "content": prompt}],
-            },
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        response_text = response.json().get("message", {}).get("content", "")
-        if not isinstance(response_text, str) or not response_text.strip():
-            raise RuntimeError("Ollama returned an empty translation batch.")
-
-        try:
-            decoded = json.loads(response_text)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(
-                "Ollama did not return valid JSON for this batch. No lines in this batch were changed. "
-                "Try a smaller batch or a different local model."
-            ) from exc
-        translations = decoded.get("translations") if isinstance(decoded, dict) else decoded
-        if (
-            not isinstance(translations, list)
-            or len(translations) != len(texts)
-            or not all(isinstance(item, str) for item in translations)
-        ):
-            raise RuntimeError(
-                "Ollama returned an incomplete or malformed translation batch. "
-                "No lines in this batch were changed."
-            )
-        return [item.strip() for item in translations]
 
 
 @dataclass
