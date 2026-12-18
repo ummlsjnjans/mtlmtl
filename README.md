@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.2. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.3. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -73,9 +73,9 @@ The upstream project used as a source reference is [VNTextPatch-net8](https://gi
 
 KotoBridge has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the self-contained Windows engine host. It extracts dialogue, chapter/speaker context, character names and choices from loose EXEC files and EXEC entries inside **unencrypted LIB and LIBU archives**. Translations are reinserted into the EXEC, then the containing archive directory is rebuilt while unchanged resource entries and payload gaps are preserved. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. No separate Malie editor/runtime is required.
 
-The Malie host refuses to extract an EXEC unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The archive reader validates names, entry counts, offsets, nesting and file bounds; the archive writer stages a separate rebuilt file and never overwrites the original. The original game files are not modified during extraction or patch creation.
+The Malie host refuses to extract an EXEC unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The detector searches nested data folders with depth/file-count limits and does not follow symlinks. The archive reader validates names, duplicate paths, entry counts, offsets, nesting and file bounds; the archive writer rebuilds to a unique temporary file, reopens and verifies it, then stages it without overwriting the original. The original game files are not modified during extraction or patch creation.
 
-**Current boundary:** encrypted LIBP archives are detected but not yet decrypted or rebuilt. KotoBridge refuses a folder containing LIBP instead of guessing an encryption profile or silently omitting scripts. The supplied `malie.exe` is 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests *Kami no Yu*, but this exact game's archives and translated build have not yet been validated in-game. See [the Malie implementation notes](docs/malie-kaminoyu.md).
+**Current boundary:** encrypted `LIBP` archives are not decrypted or rebuilt. KotoBridge blocks an explicit `.libp` file or a clear `LIBP` marker, and refuses an unrecognized `.lib` instead of silently skipping a possible script archive. An encrypted archive stored under a generic `.dat` name may have an opaque header and cannot yet be identified without the game's key/profile; that case still needs game-specific validation. The supplied `malie.exe` is 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests *Kami no Yu*, but this exact game's archives and translated build have not yet been validated in-game. See [the Malie implementation notes](docs/malie-kaminoyu.md).
 
 ## Translation providers
 

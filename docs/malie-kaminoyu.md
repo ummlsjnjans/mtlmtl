@@ -20,23 +20,27 @@ The adapter currently extracts EXEC scripts from:
 - nested EXEC entries inside unencrypted `LIB` archives;
 - nested EXEC entries inside Unicode-name `LIBU` archives.
 
+The detector searches below the game's `data/` directory as well as common root locations. The recursive inventory is bounded to 32 directory levels and 100,000 files and does not follow symlinks.
+
 It extracts dialogue/narration, chapter and speaker context where available, character names, and choice strings. VM labels/control metadata are skipped. Each translation row gets a stable resource/archive-entry/kind/index locator. The regular KotoBridge translation editor, providers, glossary, placeholder protection, project storage and patch builder are used.
 
-### Archive handling
+### Archive handling and export validation
 
-The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. It checks archive size, entry count, depth, names, offsets, sizes and path safety. The writer rebuilds only the containing archive when an EXEC inside it changes, recalculates entry offsets and sizes, and preserves the original ordering and unindexed gap/padding bytes while copying unchanged resource payloads. It writes to a separate staging file.
+The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. It checks archive size, entry count, nesting depth, names, case-insensitive duplicate paths, offsets, sizes and path safety.
 
-**Encrypted `LIBP` is not supported yet.** The adapter detects LIBP and stops extraction rather than attempting a guessed key or silently omitting scripts. Public references identify multiple Camellia/CFI schemes and per-game profiles. A profile name or key-list hit is not enough to enable a writer; the exact game archive must decrypt, list, extract, rebuild and pass byte/asset verification first.
+The writer rebuilds only the containing archive when an EXEC inside it changes. It recalculates entry offsets and sizes and preserves original payload ordering, unindexed gaps/padding and unchanged resource bytes. The writer creates a unique temporary file, flushes it, reopens it through the archive reader, verifies the directory tree and replacement entries, and then moves the validated file into a new output path. It refuses to overwrite an existing output file.
+
+**Encrypted `LIBP` is not supported yet.** KotoBridge refuses archives with a clear `LIBP` marker or an explicit `.libp` suffix, and it refuses unrecognized `.lib` containers rather than treating them as ordinary assets. Some Malie archives use generic `.dat` names and encrypted headers; without a verified key/profile, those opaque files cannot reliably be identified as LIBP. A generic encrypted `.dat` may therefore remain unclassified. KotoBridge does not decrypt, rebuild or claim complete support for those files.
 
 ### Safety gates
 
 1. The host parses a source EXEC and saves it without edits. Extraction is refused unless the bytes match exactly.
 2. Reinsertion verifies every row's source text, row kind, index, and name/choice role against the current EXEC.
 3. The rebuilt EXEC is parsed again and must save back to the exact rebuilt bytes before staging.
-4. The archive reader validates the container tree; the writer stages a new archive and copies unchanged entries and padding.
+4. The archive reader validates the container tree; the writer stages a new archive and verifies the rebuilt file before exposing it to the patch builder.
 5. The original game folder is not modified during extraction or patch creation. KotoBridge's patch builder packages only the changed loose EXEC or containing archive, and the installer checks the original hash and backs it up.
 
-These checks verify parser consistency; they do not prove that a specific game edition accepts a translated result. The exact user's game still needs a real archive round-trip and in-game test.
+These checks verify parser and container consistency; they do not prove that a specific game edition accepts a translated result. The exact user's game still needs a real archive round-trip and in-game test.
 
 ## Research references
 
@@ -48,9 +52,9 @@ These checks verify parser consistency; they do not prove that a specific game e
 ## What is still needed for this exact game
 
 The actual `data` directory and archives for the earlier *Kaminoyu* screenshot were not included with the executable. The exact edition and storage layout therefore remain unverified. To finish this title specifically, KotoBridge needs the game's relevant resource files so we can:
-1. identify its loose and archived EXEC resources and determine whether any LIBP archives contain scripts;
+1. identify its loose and archived EXEC resources and determine whether any generic-name encrypted `.dat` archives contain scripts;
 2. test unencrypted LIB/LIBU extraction and a no-change archive rebuild against the exact edition;
-3. identify and verify a matching LIBP encryption profile if required;
+3. identify and verify the matching LIBP Camellia/CFI profile if encrypted archives are used;
 4. run an extraction → one-string translation → EXEC rebuild → archive rebuild test;
 5. verify the translated game in a copied game folder.
 

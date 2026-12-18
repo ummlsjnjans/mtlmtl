@@ -1,12 +1,19 @@
 # Changelog
 
+## 0.3.3 — Malie archive validation and recursive inventory
+
+- Expanded Malie resource discovery to bounded nested data-folder traversal without following symlinks.
+- Hardened plain LIB/LIBU rebuilds with unique temporary staging, on-disk reopen/validation, replacement-byte checks, duplicate case-insensitive path rejection, and refusal to overwrite existing output.
+- Added byte-identical no-change archive tests that preserve non-zero gaps and trailing unindexed bytes.
+- Fail closed on opaque .lib containers and explicitly named/clear-marker LIBP archives instead of silently skipping possible script containers.
+- Documented that generic encrypted .dat archives remain unclassified until the exact game key/profile is validated.
+
 ## 0.3.2 — Native LIB/LIBU archive support
 
 - Added a built-in Python reader/rebuilder for plain Malie LIB and Unicode-name LIBU archives, including nested directory entries.
 - Added bounds checks for archive sizes, entry counts, nesting depth, file offsets, names and path traversal.
 - Added extraction of EXEC entries from unencrypted LIB/LIBU archives and reinsertion of translated EXEC resources.
 - Rebuilds only the containing archive and preserves unchanged payloads plus original gaps/padding while recalculating index offsets.
-- Encrypted LIBP archives are detected and refused until the exact Camellia/CFI game profile is verified.
 - Added synthetic flat/nested LIB and LIBU archive tests and end-to-end adapter tests for archived EXEC extraction and patch staging.
 
 ## 0.3.1 — Native Malie VM EXEC support
@@ -18,9 +25,6 @@
 - Added a Malie adapter that stages only the changed loose EXEC resources for translated-copy and installable delta ZIP export.
 - Added a Windows CI-only temporary integration fixture that extracts, edits, rebuilds and re-parses the upstream sample EXEC without committing or packaging it.
 - Added adapter tests for extraction mapping, delta staging, placeholder protection, and path safety.
-
-## 0.3.0 — Standalone native engine core
-
 
 ## 0.3.0 — Standalone native engine core
 
