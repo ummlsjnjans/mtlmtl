@@ -386,8 +386,10 @@ class MainWindow(QMainWindow):
         file_layout.addLayout(file_title_row)
         self.file_tree = QTreeWidget()
         self.file_tree.setObjectName("fileTree")
-        self.file_tree.setColumnCount(1)
+        self.file_tree.setColumnCount(2)
         self.file_tree.setHeaderHidden(True)
+        self.file_tree.setColumnWidth(0, 132)
+        self.file_tree.setColumnWidth(1, 78)
         self.file_tree.setRootIsDecorated(True)
         self.file_tree.setIndentation(13)
         self.file_tree.setUniformRowHeights(False)
@@ -526,6 +528,9 @@ class MainWindow(QMainWindow):
             #fileTree::item { padding: 5px 4px; border-radius: 4px; }
             #fileTree::item:hover { background: #f8f8fc; }
             #fileTree::item:selected { color: #4f4dc0; background: #f1f0ff; }
+            #treeProgressText { color: #8a8d99; font-size: 7pt; }
+            QProgressBar#treeProgressBar { background: #ededef; border: 0; border-radius: 2px; min-height: 5px; max-height: 5px; }
+            QProgressBar#treeProgressBar::chunk { background: #48c79f; border-radius: 2px; }
             #textPanel { background: #ffffff; }
             #translationTable { background: #ffffff; alternate-background-color: #ffffff; color: #31323d; border: 0; gridline-color: #f0f0f3; selection-background-color: #f3f2ff; selection-color: #313087; outline: 0; }
             #translationTable::item { padding: 9px 8px; border-bottom: 1px solid #eeeef2; }
@@ -939,12 +944,28 @@ class MainWindow(QMainWindow):
 
         def add_row(parent, label: str, key: tuple[str, str], counts: list[int], expanded: bool = False):
             done, total = counts
-            text = f"{label}   {done:,}/{total:,}" if total else label
-            item = QTreeWidgetItem(parent, [text])
+            item = QTreeWidgetItem(parent, [label, ""])
             item.setData(0, Qt.ItemDataRole.UserRole, key)
             item.setToolTip(0, f"{label}: {done:,} of {total:,} translated")
             item.setExpanded(expanded)
             item.setForeground(0, QColor("#5553c7") if total and done == total else QColor("#42434f"))
+
+            progress_cell = QWidget(self.file_tree)
+            progress_layout = QHBoxLayout(progress_cell)
+            progress_layout.setContentsMargins(0, 0, 5, 0)
+            progress_layout.setSpacing(5)
+            progress_text = QLabel(f"{done}/{total}" if total else "—", progress_cell)
+            progress_text.setObjectName("treeProgressText")
+            progress_text.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            progress_bar = QProgressBar(progress_cell)
+            progress_bar.setObjectName("treeProgressBar")
+            progress_bar.setRange(0, 100)
+            progress_bar.setValue(round(done * 100 / max(total, 1)))
+            progress_bar.setTextVisible(False)
+            progress_bar.setFixedSize(39, 5)
+            progress_layout.addWidget(progress_text)
+            progress_layout.addWidget(progress_bar)
+            self.file_tree.setItemWidget(item, 1, progress_cell)
             return item
 
         root = add_row(
