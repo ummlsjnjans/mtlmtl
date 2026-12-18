@@ -142,3 +142,69 @@ def test_rejects_encrypted_libp_instead_of_misreading_it(tmp_path: Path):
 
     with pytest.raises(MalieArchiveError, match="encrypted LIBP"):
         MalieArchive.open(path)
+
+
+def build_lib_with_gaps() -> bytes:
+    header = bytearray(16)
+    header[:4] = b"LIB\0"
+    struct.pack_into("<h", header, 8, 2)
+    index_end = 16 + 2 * 0x30
+
+    first = b"EXEC source"
+    second = b"unchanged voice asset"
+    gap_one = b"\xAA\xBB\xCC"
+    gap_two = b"\x11\x22\x33\x44\x55"
+    trailer = b"unindexed trailing bytes"
+
+    first_offset = index_end + len(gap_one)
+    second_offset = first_offset + len(first) + len(gap_two)
+
+    records = bytearray()
+    for name, data, offset in (
+        ("exec.dat", first, first_offset),
+        ("voice.dat", second, second_offset),
+    ):
+        record = bytearray(0x30)
+        encoded = name.encode("ascii")
+        record[:len(encoded)] = encoded
+        struct.pack_into("<I", record, 0x24, len(data))
+        struct.pack_into("<I", record, 0x28, offset)
+        records.extend(record)
+
+    return bytes(
+        header + records + gap_one + first + gap_two + second + trailer
+    )
+
+
+def test_no_change_archive_rebuild_is_byte_identical_and_preserves_padding(tmp_path: Path):
+    original = build_lib_with_gaps()
+    source = tmp_path / "gapped.lib"
+    source.write_bytes(original)
+
+    archive = MalieArchive.open(source)
+    output = tmp_path / "gapped-roundtrip.lib"
+    archive.write_rebuilt(output, {"exec.dat": b"EXEC source"})
+
+    assert output.read_bytes() == original
+
+
+def test_archive_writer_refuses_to_overwrite_existing_output(tmp_path: Path):
+    source = tmp_path / "source.lib"
+    source.write_bytes(build_lib([("exec.dat", b"source")]))
+    archive = MalieArchive.open(source)
+    output = tmp_path / "existing.lib"
+    output.write_bytes(b"keep existing output")
+
+    with pytest.raises(FileExistsError, match="already exists"):
+        archive.write_rebuilt(output, {"exec.dat": b"translated"})
+
+    assert output.read_bytes() == b"keep existing output"
+    assert source.read_bytes() == build_lib([("exec.dat", b"source")])
+
+
+def test_archive_rejects_duplicate_case_insensitive_entry_paths(tmp_path: Path):
+    path = tmp_path / "duplicate.lib"
+    path.write_bytes(build_lib([("voice.dat", b"a"), ("VOICE.DAT", b"b")]))
+
+    with pytest.raises(MalieArchiveError, match="Duplicate Malie archive entry path"):
+        MalieArchive.open(path)
