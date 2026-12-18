@@ -84,6 +84,24 @@ internal sealed class NativeScriptFolderCollection : FolderScriptCollection
             {
                 foreach (string path in Directory.EnumerateFiles(current))
                 {
+                    FileAttributes attributes;
+                    try
+                    {
+                        attributes = File.GetAttributes(path);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+                    catch (IOException)
+                    {
+                        continue;
+                    }
+
+                    // Never follow a linked script file outside the selected game.
+                    if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.System)) != 0)
+                        continue;
+
                     string leaf = Path.GetFileName(path);
                     bool matches = exactFileName is not null
                         ? leaf.Equals(exactFileName, StringComparison.OrdinalIgnoreCase)
