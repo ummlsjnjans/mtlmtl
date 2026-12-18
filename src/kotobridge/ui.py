@@ -444,7 +444,7 @@ class MainWindow(QMainWindow):
             f"Game folder: {folder}",
             f"Data folder: {'found' if inspection.has_data_directory else 'not found'}",
             f"Loose EXEC-name candidates: {len(exec_names)}",
-            f"LIB/LIBU/LIBP/.dat archive candidates: {len(archive_names)}",
+            f"Possible archive/container candidates: {len(archive_names)}",
         ]
         if exec_names:
             lines.extend(["", "Loose EXEC candidates:"] + [f"  • {name}" for name in exec_names[:12]])
