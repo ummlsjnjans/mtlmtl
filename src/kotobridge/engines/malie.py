@@ -14,6 +14,16 @@ from kotobridge.engines.malie_cipher import decrypt_malie_block
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
+
+_MALIE_PROFILE_DIAGNOSTIC_GUIDANCE = (
+    "How to interpret these checks:\\n"
+    "  - A LIBP/LIBU header miss means this selected profile did not validate either known encrypted archive layout.\\n"
+    "  - A LIBP fingerprint NO MATCH only rejects the standard empty-root marker under this profile; it does not prove the file is not Malie or rule out other variants.\\n"
+    "  - A candidate skipped by the raw-EXEC size limit was not tested by the VM parser.\\n"
+    "  - The resource inventory is metadata-only (name, size and first 16 bytes), not a full scan or identification of arbitrary containers."
+)
+
+
 from kotobridge.placeholders import validate_protected_tokens
 
 
@@ -489,8 +499,9 @@ class MalieAdapter(EngineAdapter):
                 )
                 + "Resource inventory (names, sizes and signatures only; files were not modified):\n"
                 + f"{resource_report}\n\n"
-                + "This means engine detection succeeded but the game's script container layout is not identified yet. "
-                "Do not rename or replace these files. The inventory above is the evidence needed to identify the correct archive format."
+                + _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE + "\\n\\n"
+                + "This means engine detection succeeded but no supported script container has been validated. "
+                "Do not rename or replace these files. The report describes the exact checks KotoBridge performed; it does not identify unknown formats."
             )
 
         entries: list[TranslationEntry] = []

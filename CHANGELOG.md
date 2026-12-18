@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.13 — Malie diagnostics scope and GARbro compatibility map
+
+- Clarified what encrypted-header misses, the standard LIBP marker check, and raw-EXEC size-limit skips do and do not establish.
+- Added a GARbro source-reference compatibility map separating script archive handlers from image asset handlers.
+- Added a test to keep diagnostic interpretation explicit; no archive acceptance rules or content readers changed.
+
 ## 0.3.12 — Malie LIBP key fingerprint diagnostics
 
 - Added a read-only known-plaintext fingerprint for the standard encrypted LIBP root index record at offset 0x10.
