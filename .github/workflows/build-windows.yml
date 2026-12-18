@@ -83,12 +83,12 @@ jobs:
           $expected = Join-Path $env:RUNNER_TEMP "kotobridge-garbro-expected.bin"
           $output = Join-Path $env:RUNNER_TEMP "kotobridge-garbro-output"
           python scripts/create_garbro_lib_fixture.py $fixture $manifest $expected
-          $host = "build/garbro-host/KotoBridge.GARbroHost.exe"
-          $catalog = & $host catalog | ConvertFrom-Json
+          $garbroHostExe = "build/garbro-host/KotoBridge.GARbroHost.exe"
+          $catalog = & $garbroHostExe catalog | ConvertFrom-Json
           if (-not $catalog.success -or $catalog.archive_format_count -lt 100) { throw "GARbro reader catalog did not load: $($catalog.error)" }
-          $inspection = & $host inspect $fixture | ConvertFrom-Json
+          $inspection = & $garbroHostExe inspect $fixture | ConvertFrom-Json
           if (-not $inspection.success -or $inspection.format.tag -ne "LIB" -or $inspection.entry_count -ne 1) { throw "GARbro could not inspect the synthetic LIB fixture: $($inspection.error)" }
-          $extract = & $host extract-selected $fixture $output $manifest | ConvertFrom-Json
+          $extract = & $garbroHostExe extract-selected $fixture $output $manifest | ConvertFrom-Json
           if (-not $extract.success -or $extract.files_extracted -ne 1) { throw "GARbro selected-entry extraction failed: $($extract.error)" }
           $actualHash = (Get-FileHash -Algorithm SHA256 (Join-Path $output "exec.dat")).Hash
           $expectedHash = (Get-FileHash -Algorithm SHA256 $expected).Hash
