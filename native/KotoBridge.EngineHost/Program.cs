@@ -87,16 +87,17 @@ internal static class Program
                 return Extract(root, textRoot, definition);
             }
 
-            if (args.Length == 5 && args[0] == "insert")
+            if (args.Length == 6 && args[0] == "insert")
             {
                 string root = Path.GetFullPath(args[1]);
                 string scriptRoot = Path.GetFullPath(args[2]);
                 string outputRoot = Path.GetFullPath(args[3]);
                 EngineDefinition definition = EngineCatalog.Get(args[4]);
-                return Insert(root, scriptRoot, outputRoot, definition);
+                string manifestPath = Path.GetFullPath(args[5]);
+                return Insert(root, scriptRoot, outputRoot, definition, manifestPath);
             }
 
-            WriteJson(new { success = false, error = "Expected catalog, extract <game-folder> <text-folder> <engine-id>, or insert <game-folder> <text-folder> <output-folder> <engine-id>." });
+            WriteJson(new { success = false, error = "Expected catalog, extract <game-folder> <text-folder> <engine-id>, or insert <game-folder> <text-folder> <output-folder> <engine-id> <manifest.json>." });
             return 2;
         }
         catch (Exception ex)
@@ -170,10 +171,17 @@ internal static class Program
         return outputs.Length > 0 ? 0 : 3;
     }
 
-    private static int Insert(string root, string scriptsRoot, string outputRoot, EngineDefinition definition)
+    private sealed record InsertManifestItem(string InputScript, string TextScript);
+
+    private static int Insert(
+        string root, string scriptsRoot, string outputRoot,
+        EngineDefinition definition, string manifestPath)
     {
         EnsureOutsideSource(root, scriptsRoot);
         EnsureOutsideSource(root, outputRoot);
+        EnsureOutsideSource(root, manifestPath);
+        if (!File.Exists(manifestPath))
+            throw new FileNotFoundException("The changed-script manifest is missing.", manifestPath);
         if (!Directory.Exists(scriptsRoot))
             throw new DirectoryNotFoundException("The extracted translation rows are missing.");
         if (Directory.Exists(outputRoot) && Directory.EnumerateFileSystemEntries(outputRoot).Any())
@@ -187,7 +195,21 @@ internal static class Program
 
         FolderScriptCollection output = folder.CreateSibling(outputRoot);
         var inserter = new Inserter(input, scripts, output);
-        inserter.InsertAll();
+        List<InsertManifestItem> manifest = JsonSerializer.Deserialize<List<InsertManifestItem>>(
+            File.ReadAllText(manifestPath), JsonOptions) ?? [];
+        if (manifest.Count == 0)
+            throw new InvalidDataException("The changed-script manifest contains no files.");
+
+        var seenScripts = new System.Collections.Generic.HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (InsertManifestItem item in manifest)
+        {
+            ValidateRelativeScriptName(item.InputScript, "input script");
+            ValidateRelativeScriptName(item.TextScript, "translation script");
+            if (!seenScripts.Add(item.InputScript))
+                throw new InvalidDataException($"The changed-script manifest repeats '{item.InputScript}'.");
+            inserter.InsertOne(item.InputScript, item.TextScript, item.InputScript);
+        }
 
         string[] outputs = Directory.EnumerateFiles(outputRoot, "*", SearchOption.AllDirectories)
             .Where(path => !Path.GetFileName(path).Equals("yst_list.ybn", StringComparison.OrdinalIgnoreCase))
@@ -203,6 +225,16 @@ internal static class Program
             files = outputs
         });
         return outputs.Length > 0 ? 0 : 3;
+    }
+
+    private static void ValidateRelativeScriptName(string path, string description)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
+            throw new InvalidDataException($"The {description} path must be relative.");
+
+        string normalized = path.Replace('\\', '/');
+        if (normalized.Split('/').Any(part => part is "" or "." or ".."))
+            throw new InvalidDataException($"The {description} path contains an unsafe component.");
     }
 
     private static void WriteJson(object value) =>
