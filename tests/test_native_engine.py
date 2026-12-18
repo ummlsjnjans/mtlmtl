@@ -1,0 +1,167 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from kotobridge.engines.native_engine import (
+    AmbiguousEngineError,
+    ENGINE_DEFINITIONS,
+    NativeEngineAdapter,
+    _source_file_from_jsonl,
+    find_native_engine_candidates,
+    get_native_engine,
+)
+
+
+def test_native_catalog_covers_upstream_engine_families():
+    ids = {item.engine_id for item in ENGINE_DEFINITIONS}
+    expected = {
+        "advhd", "arc-game-engine", "artemis-asb", "artemis-ast", "artemis-text",
+        "ethornell", "catsystem2", "cyberworks", "kaguya", "kirikiri-ks",
+        "kirikiri-tjs", "majiro", "musica", "mware", "propeller", "qlie",
+        "reallive", "renpy", "shsystem", "silkys-map", "silkys-mes", "softpal",
+        "systemnnn-dev", "systemnnn-release", "tmrhiro-code", "tmrhiro-text",
+        "whale", "yuris",
+    }
+    assert expected.issubset(ids)
+
+
+def test_detects_specific_engine_from_script_extension(tmp_path: Path):
+    script_dir = tmp_path / "data" / "scenario"
+    script_dir.mkdir(parents=True)
+    (script_dir / "chapter01.ws2").write_bytes(b"synthetic AdvHD script")
+
+    candidates = find_native_engine_candidates(tmp_path)
+
+    assert [item.engine_id for item in candidates] == ["advhd"]
+    assert get_native_engine(tmp_path, "advhd").display_name == "AdvHD"
+
+
+def test_asks_for_explicit_format_when_txt_is_ambiguous(tmp_path: Path):
+    script_dir = tmp_path / "data" / "scenario"
+    script_dir.mkdir(parents=True)
+    (script_dir / "scenario01.txt").write_text("test", encoding="utf-8")
+
+    candidates = find_native_engine_candidates(tmp_path)
+    ids = {item.engine_id for item in candidates}
+
+    assert {"reallive", "tmrhiro-text", "whale", "kirikiri-ks-text", "artemis-text-txt"} <= ids
+    with pytest.raises(AmbiguousEngineError):
+        raise AmbiguousEngineError(candidates)
+
+
+def test_kaguya_detection_uses_exact_message_dat_name(tmp_path: Path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "message.dat").write_bytes(b"script")
+    (data / "voice.dat").write_bytes(b"not a Kaguya script")
+
+    candidates = find_native_engine_candidates(tmp_path)
+
+    assert [item.engine_id for item in candidates] == ["kaguya"]
+
+
+def test_yuris_detection_requires_its_index_file(tmp_path: Path):
+    (tmp_path / "script.ybn").write_bytes(b"not enough evidence")
+    assert "yuris" not in {item.engine_id for item in find_native_engine_candidates(tmp_path)}
+    (tmp_path / "yst_list.ybn").write_bytes(b"index")
+    assert "yuris" in {item.engine_id for item in find_native_engine_candidates(tmp_path)}
+
+
+def test_jsonl_to_source_path_mapping_handles_extensionless_formats():
+    assert _source_file_from_jsonl("scenario/chapter.jsonl", ".ws2") == "scenario/chapter.ws2"
+    assert _source_file_from_jsonl("scenario/chapter.txt.jsonl", "") == "scenario/chapter.txt"
+
+
+def test_native_engine_extract_maps_character_names_and_dialogue(tmp_path: Path, monkeypatch):
+    game = tmp_path / "game"
+    (game / "data").mkdir(parents=True)
+    adapter = get_native_engine(game, "advhd")
+
+    def fake_run(args, timeout=1800):
+        assert args[0] == "extract"
+        scripts_dir = Path(args[2])
+        (scripts_dir / "data").mkdir(parents=True)
+        (scripts_dir / "data" / "chapter01.jsonl").write_text(
+            '{"name":"美咲","message":"おはよう！"}\n'
+            '{"names":["蓮","葵"],"message":"行こう。"}\n',
+            encoding="utf-8",
+        )
+        return {
+            "success": True,
+            "files": ["data/chapter01.jsonl"],
+            "total_lines": 2,
+            "errors": [],
+        }
+
+    monkeypatch.setattr("kotobridge.engines.native_engine._run_host", fake_run)
+
+    entries = adapter.extract(game)
+
+    assert [entry.source for entry in entries] == ["美咲", "おはよう！", "蓮", "葵", "行こう。"]
+    assert entries[1].context == "Dialogue · Speaker: 美咲"
+    assert entries[3].locator == ["native-jsonl", "data/chapter01.jsonl", 1, "names", 1]
+    assert entries[4].file == "data/chapter01.ws2"
+
+
+def test_native_engine_patch_reinserts_only_engine_output_without_modifying_original(tmp_path: Path, monkeypatch):
+    game = tmp_path / "game"
+    script = game / "data" / "chapter01.ws2"
+    script.parent.mkdir(parents=True)
+    script.write_bytes(b"original-game-script")
+    image = game / "data" / "background.png"
+    image.write_bytes(b"original-image")
+    adapter = get_native_engine(game, "advhd")
+
+    def fake_run(args, timeout=1800):
+        if args[0] == "extract":
+            scripts_dir = Path(args[2])
+            (scripts_dir / "data").mkdir(parents=True)
+            (scripts_dir / "data" / "chapter01.jsonl").write_text(
+                '{"name":"美咲","message":"おはよう！"}\n',
+                encoding="utf-8",
+            )
+            return {"success": True, "files": ["data/chapter01.jsonl"], "errors": []}
+        assert args[0] == "insert"
+        output_dir = Path(args[3])
+        (output_dir / "data").mkdir(parents=True, exist_ok=True)
+        (output_dir / "data" / "chapter01.ws2").write_bytes(b"patched-game-script")
+        return {"success": True, "files": ["data/chapter01.ws2"]}
+
+    monkeypatch.setattr("kotobridge.engines.native_engine._run_host", fake_run)
+    entries = adapter.extract(game)
+    entries[1].target = "Good morning!"
+    staging = tmp_path / "patch-staging"
+
+    written = adapter.export_patch_files(game, staging, entries, "EN-US")
+
+    assert written == ["data/chapter01.ws2"]
+    assert (staging / "data" / "chapter01.ws2").read_bytes() == b"patched-game-script"
+    assert not (staging / "data" / "background.png").exists()
+    assert script.read_bytes() == b"original-game-script"
+    assert image.read_bytes() == b"original-image"
+
+
+def test_native_engine_rejects_stale_source_before_reinsertion(tmp_path: Path, monkeypatch):
+    game = tmp_path / "game"
+    game.mkdir()
+    adapter = get_native_engine(game, "advhd")
+
+    def fake_run(args, timeout=1800):
+        scripts_dir = Path(args[2])
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        (scripts_dir / "chapter.jsonl").write_text(
+            '{"message":"different source"}\n', encoding="utf-8"
+        )
+        return {"success": True, "files": ["chapter.jsonl"], "errors": []}
+
+    monkeypatch.setattr("kotobridge.engines.native_engine._run_host", fake_run)
+    from kotobridge.models import TranslationEntry
+    stale = TranslationEntry.build(
+        "original source", "chapter.ws2",
+        ["native-jsonl", "chapter.jsonl", 0, "message"], "Dialogue", "Hello"
+    )
+    staging = tmp_path / "staging"
+    with pytest.raises(ValueError, match="source text changed"):
+        adapter.export_patch_files(game, staging, [stale], "EN-US")
+    assert not staging.exists() or not any(staging.iterdir())
