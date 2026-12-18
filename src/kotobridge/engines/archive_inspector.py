@@ -5,7 +5,6 @@ import os
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
 
 
 MAX_SCAN_FILES = 50_000
@@ -90,7 +89,7 @@ _EXTENSION_HINTS: dict[str, tuple[str, str]] = {
 
 def load_source_inventory() -> tuple[dict[str, str], ...]:
     """Load the pinned GARbro ArcFormats source-module inventory."""
-    resource = files("kotobridge").joinpath("data", "garbro_archive_sources.json")
+    resource = files("kotobridge").joinpath("data").joinpath("garbro_archive_sources.json")
     payload = json.loads(resource.read_text(encoding="utf-8"))
     handlers = payload.get("handlers")
     if not isinstance(handlers, list):
