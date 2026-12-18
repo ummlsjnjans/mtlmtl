@@ -1,30 +1,43 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-import hashlib
-import json
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from typing import Any
 
 
-@dataclass(slots=True)
+@dataclass
 class TranslationEntry:
     entry_id: str
-    file: str
     source: str
     target: str = ""
+    file: str = ""
+    locator: list[Any] | None = None
     context: str = ""
-    speaker: str = ""
     status: str = "untranslated"
-    locator: list[str | int] = field(default_factory=list)
 
     @classmethod
-    def make(cls, file: str, locator: list[str | int], source: str, **kwargs):
-        stable = json.dumps([file, locator, source], ensure_ascii=False, separators=(",", ":"))
-        entry_id = hashlib.sha256(stable.encode("utf-8")).hexdigest()[:20]
-        return cls(entry_id=entry_id, file=file, locator=locator, source=source, **kwargs)
+    def build(
+        cls,
+        source: str,
+        file: str,
+        locator: list[Any] | None = None,
+        context: str = "",
+        target: str = "",
+    ) -> "TranslationEntry":
+        stable = f"{file}\0{locator!r}\0{source}".encode("utf-8", "surrogatepass")
+        return cls(
+            entry_id=sha256(stable).hexdigest()[:20],
+            source=source,
+            target=target,
+            file=file,
+            locator=locator or [],
+            context=context,
+            status="translated" if target.strip() else "untranslated",
+        )
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, value: dict) -> "TranslationEntry":
+    def from_dict(cls, value: dict[str, Any]) -> "TranslationEntry":
         return cls(**value)
