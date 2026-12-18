@@ -18,6 +18,5 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="Scripts\Kirikiri\KirikiriScnScript.cs" />
-    <Compile Remove="Scripts\Kirikiri\KirikiriTjsTextScript.cs" />
   </ItemGroup>
 </Project>
