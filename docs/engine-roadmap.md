@@ -50,12 +50,12 @@ AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, K
 - [x] Static PE identification (PE32/PE32+, imported DLL names, embedded engine markers).
 - [x] Shallow game-folder inventory for likely LIB/LIBP/LIBU/DAT resources and loose EXEC candidates.
 - [x] Integrate a native Malie VM parser/rebuilder (MIT MSELib source) into EngineCore.
-- [x] Extract dialogue, chapter/speaker context, character names, and choices from loose EXEC files.
+- [x] Extract dialogue, chapter/speaker context, character names and choices from loose EXEC files.
 - [x] Require byte-identical no-change save before extraction and after reinsertion.
-- [x] Stage only changed loose EXEC resources for KotoBridge's delta patch builder.
-- [ ] Run the parser against the user's exact *Kami no Yu* EXEC and verify its no-change round trip.
-- [ ] Add plain LIB/LIBU archive listing/extraction and safe rebuilding.
-- [ ] Identify a matching LIBP key/profile and implement safe encrypted archive support; do not guess keys.
+- [x] Read nested EXEC entries from unencrypted LIB and LIBU archives.
+- [x] Rebuild plain LIB/LIBU archives after changing only the selected EXEC entries, preserving untouched payloads and gaps.
+- [ ] Run the parser and archive rebuilder against the user's exact *Kami no Yu* data files.
+- [ ] Implement and verify the exact LIBP Camellia/CFI profile for this game edition; the public Kaminoyu key profile is only a lead, not proof.
 - [ ] Verify translated patches by launching the exact game edition in a copied game folder.
 
 Current target: probable *Kami no Yu* based on the folder name and Malie executable metadata. The earlier supplied files did not include the game's actual data archive or loose EXEC resource, so title-specific compatibility is not yet verified.
