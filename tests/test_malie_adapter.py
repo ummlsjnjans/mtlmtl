@@ -150,7 +150,7 @@ def test_malie_refuses_folder_with_no_valid_exec_resource(tmp_path: Path, monkey
         lambda folder: fake_inspection(folder, []),
     )
 
-    with pytest.raises(ValueError, match="no loose EXEC or EXEC entry in an unencrypted LIB/LIBU archive"):
+    with pytest.raises(ValueError, match="could not find a script resource it can currently read"):
         MalieAdapter().extract(root)
 
 
