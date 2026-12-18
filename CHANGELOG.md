@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.6 — RuneTranslate-style editor and Kaminoyu archive support
+
+- Reworked the editor around RuneTranslate's compact workspace structure: a slim navigation bar, compact translation/patch toolbar, progress strip, file tree with per-file completion bars, status filters, and source/translation table.
+- Added editor actions for Go to line and Find & replace.
+- Added profile-gated Camellia-encrypted Malie LIBP reading for Kaminoyu, with strict decrypted header, index, offset-table, file-bound and path validation.
+- Changed encrypted LIBP patching to update the encrypted metadata and append only changed EXEC payloads; untouched payload ciphertext is copied byte-for-byte instead of decrypting and re-encrypting multi-gigabyte asset files.
+- Added synthetic encrypted-archive tests covering profile validation, offset-dependent block transforms, EXEC lookup, append-only patching, unchanged ciphertext, and alignment gaps.
+- The actual Kaminoyu game archives were not supplied for this update, so real-edition extraction and an in-game translated-copy test are still outstanding.
+
 ## 0.3.5 — RuneTranslate-inspired workspace and provider cleanup
 
 - Rebuilt the project landing page and editor workspace around a project library, compact translation toolbar, slim progress strip, file tree, status filters, and editable translation table.

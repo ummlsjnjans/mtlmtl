@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.5. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.6. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -49,7 +49,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
 | Whale | `.txt` |
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
-| Malie System | loose EXEC and EXEC entries inside unencrypted LIB/LIBU archives; checks generic `.bin`, `.pak`, `.arc`, `.pac` and `.pck` candidates by signature; dialogue, narration, names, choices and available speaker/chapter context |
+| Malie System | loose EXEC, unencrypted LIB/LIBU, and profile-validated encrypted LIBP for Kaminoyu (Camellia, 4 KiB alignment); dialogue, narration, names, choices and available speaker/chapter context |
 
 KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
@@ -65,7 +65,7 @@ The engine table describes built-in parser integration. It does not claim that e
 
 | Engine / adapter | Current boundary |
 |---|---|
-| Malie System | Loose EXEC and EXEC in unencrypted LIB/LIBU are supported. Plain LIB/LIBU signatures are also checked under generic `.bin`, `.pak`, `.arc`, `.pac` and `.pck` names. Encrypted LIBP and opaque encrypted archives remain unsupported. |
+| Malie System | Loose EXEC and unencrypted LIB/LIBU are supported. Encrypted LIBP is supported with the built-in Kaminoyu Camellia profile when the decrypted index validates. Other unknown encryption profiles and opaque containers remain unsupported. |
 | KiriKiri / KAG | Loose `.ks`, `.soc`, and TJS script parsing is built in. XP3 archive extraction/repacking and game-specific scrambling/encryption are not included. |
 | TyranoScript | The separate project adapter handles loose `data/scenario/*.ks` files. Packed `app.asar` projects are not supported by that adapter. |
 | Ren'Py | Loose `.rpy` source and available extracted string tables are supported. Compiled-only `.rpyc` decompilation and `.rpa` archive rebuilding are not included. |
@@ -84,11 +84,11 @@ The upstream project used as a source reference is [VNTextPatch-net8](https://gi
 
 ## Malie System
 
-KotoBridge has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the self-contained Windows engine host. It extracts dialogue, chapter/speaker context, character names and choices from loose EXEC files and EXEC entries inside **unencrypted LIB and LIBU archives**. Translations are reinserted into the EXEC, then the containing archive directory is rebuilt while unchanged resource entries and payload gaps are preserved. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. No separate Malie editor/runtime is required.
+KotoBridge has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the self-contained Windows engine host. It extracts dialogue, chapter/speaker context, character names and choices from loose EXEC files and EXEC entries inside **unencrypted LIB and LIBU archives**. Translations are reinserted into the EXEC, then the containing archive directory is rebuilt while unchanged resource entries and payload gaps are preserved. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. For Kaminoyu, KotoBridge also has a built-in Camellia profile and a separate encrypted-LIBP reader; generic `.dat`/`.bin` containers are opened only when decryption yields a structurally valid LIBP index. No separate Malie editor/runtime is required.
 
-The Malie host refuses to extract an EXEC unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The detector searches nested data folders with depth/file-count limits and does not follow symlinks. The archive reader validates names, duplicate paths, entry counts, offsets, nesting and file bounds; the archive writer rebuilds to a unique temporary file, reopens and verifies it, then stages it without overwriting the original. The original game files are not modified during extraction or patch creation.
+The Malie host refuses to extract an EXEC unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The detector searches nested data folders with depth/file-count limits and does not follow symlinks. The archive readers validate names, duplicate paths, entry counts, offsets, nesting and file bounds. The plain archive writer rebuilds to a unique temporary file and validates it. The encrypted LIBP writer updates encrypted metadata and appends the changed EXEC payloads while preserving all original payload ciphertext; it then reopens and verifies the output before staging it. The original game files are not modified during extraction or patch creation.
 
-**Current boundary:** encrypted `LIBP` archives are not decrypted or rebuilt. KotoBridge blocks an explicit `.libp` file or a clear `LIBP` marker, and refuses an unrecognized `.lib` instead of silently skipping a possible script archive. An encrypted archive stored under a generic `.dat` name may have an opaque header and cannot yet be identified without the game's key/profile; that case still needs game-specific validation. The supplied `malie.exe` is 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests *Kami no Yu*, but this exact game's archives and translated build have not yet been validated in-game. See [the Malie implementation notes](docs/malie-kaminoyu.md).
+**Current boundary:** encrypted `LIBP` archives are only opened with a matching built-in game profile and only after the decrypted header, index, offset table, and every listed payload range validate. KotoBridge includes the Kaminoyu Camellia profile (4 KiB payload alignment); unknown encryption profiles and opaque containers remain unsupported. For encrypted patch output, only the metadata and changed EXEC payloads are rewritten; untouched encrypted payload bytes are copied unchanged. The supplied `malie.exe` is 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests *Kami no Yu*, but the actual archive files for this game and a translated build have not yet been tested in-game. See [the Malie implementation notes](docs/malie-kaminoyu.md) and [the Camellia notice](licenses/CAMELLIA-NOTICE.md).
 
 ## Translation providers
 

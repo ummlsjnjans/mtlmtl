@@ -15,12 +15,12 @@ The surrounding folder shown in File Explorer is named `Kaminoyu`, suggesting *K
 
 KotoBridge includes a native Malie VM parser/rebuilder ported from the MIT-licensed [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor). The integrated source lives at `native/KotoBridge.EngineCore/Malie/MseLib/`; its MIT notice is preserved beside the source. It is compiled into KotoBridge's existing EngineCore and called by the internal EngineHost. Users do not install or launch another Malie tool.
 
-The adapter currently extracts EXEC scripts from:
-It scans nested `data/` resources without assuming that every `.dat` or `.bin` file is a Malie archive. Known plain `LIB\0` and `LIBU` signatures are checked under `.dat`, `.lib`, `.libu`, `.bin`, `.pak`, `.arc`, `.pac` and `.pck` names; unknown signatures are left untouched. Numbered archive entries such as `exec1.dat` and `exec_01.dat` are also recognized. If extraction finds no supported script, the diagnostic lists likely container paths, sizes and the first 16 bytes so a game-specific layout can be identified without modifying the files.
+The adapter extracts EXEC scripts from loose files and validated plain or profile-encrypted archives. It scans nested `data/` resources without assuming that every `.dat` or `.bin` file is a Malie archive. Known plain `LIB\0` and `LIBU` signatures are checked under generic resource names. Numbered archive entries such as `exec1.dat` and `exec_01.dat` are also recognized. The Kaminoyu profile is attempted only when the selected game folder is named `Kaminoyu`; a candidate must decrypt to a LIBP signature and pass full structural validation before any entry is accepted. If extraction finds no supported script, KotoBridge reports validated archive entry names or the resource inventory without modifying the files.
 
 - loose resources such as `data/system/exec.dat` and `data/exec.dat`;
 - nested EXEC entries inside unencrypted `LIB` archives;
-- nested EXEC entries inside Unicode-name `LIBU` archives.
+- nested EXEC entries inside Unicode-name `LIBU` archives;
+- EXEC entries inside encrypted `LIBP` archives when validated with the Kaminoyu Camellia profile (4 KiB payload alignment).
 
 The detector searches below the game's `data/` directory as well as common root locations. The recursive inventory is bounded to 32 directory levels and 100,000 files and does not follow symlinks.
 
@@ -28,11 +28,13 @@ It extracts dialogue/narration, chapter and speaker context where available, cha
 
 ### Archive handling and export validation
 
-The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. It checks archive size, entry count, nesting depth, names, case-insensitive duplicate paths, offsets, sizes and path safety.
+The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. The encrypted LIBP reader decrypts only the header, directory index and offset table while validating archive size, entry count, nesting depth, names, duplicate paths, offsets, payload bounds and path safety.
 
-The writer rebuilds only the containing archive when an EXEC inside it changes. It recalculates entry offsets and sizes and preserves original payload ordering, unindexed gaps/padding and unchanged resource bytes. The writer creates a unique temporary file, flushes it, reopens it through the archive reader, verifies the directory tree and replacement entries, and then moves the validated file into a new output path. It refuses to overwrite an existing output file.
+The Kaminoyu profile uses Camellia with 4096-byte payload alignment. Profile metadata is transcribed as data from the public [MalieDatPacker game profile](https://github.com/Gertram/MalieDatPacker); no implementation code from that AGPL-3.0 project is included. The block transform is an independent implementation based on the MIT-licensed GARbro format reference; notices are in [CAMELLIA-NOTICE.md](../licenses/CAMELLIA-NOTICE.md).
 
-**Encrypted `LIBP` is not supported yet.** KotoBridge refuses archives with a clear `LIBP` marker or an explicit `.libp` suffix, and it refuses unrecognized `.lib` containers rather than treating them as ordinary assets. Some Malie archives use generic `.dat` names and encrypted headers; without a verified key/profile, those opaque files cannot reliably be identified as LIBP. A generic encrypted `.dat` may therefore remain unclassified. KotoBridge does not decrypt, rebuild or claim complete support for those files.
+For plain LIB/LIBU, the writer rebuilds the containing archive while preserving original payload ordering and unchanged gaps/padding. For encrypted LIBP, it updates the encrypted index/offset metadata and appends only changed EXEC payloads at aligned offsets. Existing encrypted payload ciphertext is copied byte-for-byte, avoiding a full decrypt/re-encrypt pass over huge voice and image assets. Both output types are built in new temporary files, reopened and validated, and never overwrite the source archive.
+
+**Profile boundary:** the Kaminoyu profile is used only when the selected game folder is named `Kaminoyu`. Generic `.dat`/ `.bin` files are accepted as LIBP only when the decrypted signature and full index validate. A header that decrypts to LIBP but has a malformed index stops extraction; unrecognized files are left untouched. Other games, other encryption profiles and opaque formats remain unsupported.
 
 ### Safety gates
 
@@ -47,17 +49,17 @@ These checks verify parser and container consistency; they do not prove that a s
 ## Research references
 
 - [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor): MIT-licensed Malie VM parser/rebuilder. Its upstream tests include byte-identical save checks on its own test EXEC sample. KotoBridge preserves its license and notice.
-- [morkt/GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records and encryption schemes. KotoBridge's plain LIB/LIBU reader/writer is a separate KotoBridge implementation based on the documented layout; it does not bundle GARbro.
+- [morkt/GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records and encryption schemes. KotoBridge's readers and writers are separate KotoBridge implementations based on the documented layout; it does not bundle GARbro.
+- [Gertram/MalieDatPacker](https://github.com/Gertram/MalieDatPacker): public Kaminoyu Camellia profile data (game name, alignment and expanded key). No implementation code from this AGPL-3.0 project is included.
 - [sechsKatze/Malie-EXEC-Binary-Text-Tool](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool): MIT reference for fixed-size UTF-16LE EXEC string slots. It is not used as KotoBridge's writer because its in-place length limit is unsuitable for general English localization.
 - [raavqs/malie-tool](https://github.com/raavqs/malie-tool): separate release binary that advertises LIB/LIBP/LIBU handling. KotoBridge does not bundle or invoke it.
 
 ## What is still needed for this exact game
 
-The actual `data` directory and archives for the earlier *Kaminoyu* screenshot were not included with the executable. The exact edition and storage layout therefore remain unverified. To finish this title specifically, KotoBridge needs the game's relevant resource files so we can:
-1. identify its loose and archived EXEC resources and determine whether any generic-name encrypted `.dat` archives contain scripts;
-2. test unencrypted LIB/LIBU extraction and a no-change archive rebuild against the exact edition;
-3. identify and verify the matching LIBP Camellia/CFI profile if encrypted archives are used;
-4. run an extraction → one-string translation → EXEC rebuild → archive rebuild test;
-5. verify the translated game in a copied game folder.
+The actual `data` directory and archives for the earlier *Kaminoyu* game were not attached to this update. The profile and reader are covered by synthetic archive tests, but this does not prove that the exact installed edition uses the same archive variant or that the translated game will boot. The remaining title-specific verification is:
+1. run the profile against the actual `data1.dat` through `data5.dat` and `MED-120201(B12-09).bin` files;
+2. confirm which validated archive(s) contain EXEC scripts and capture the file inventory;
+3. extract the real EXEC, translate one string, rebuild it, and re-open the encrypted archive;
+4. test a translated copy in-game.
 
 Do not replace any original archive or executable during investigation.
