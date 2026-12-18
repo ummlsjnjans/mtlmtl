@@ -62,7 +62,7 @@ namespace KotoBridge.EngineCore.Scripts
                     new WhaleScript(),
                     new YurisScript(),
                     new YurisCompilerDefinitionScript(),
-                    new YamlScript(),
+
                 };
         }
 
