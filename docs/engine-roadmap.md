@@ -8,7 +8,18 @@ The core parser catalog is integrated in `native/KotoBridge.EngineCore`; KotoBri
 
 ### Parser integration targets already present
 
-AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG/TJS, Majiro, Musica, Mware, Propeller, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, and YU-RIS.
+AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG/TJS, Majiro, Musica, Mware, Propeller, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, YU-RIS, and Malie System (loose EXEC plus unencrypted LIB/LIBU EXEC entries).
+
+### Other built-in adapters outside EngineCore
+
+These are supported by KotoBridge's Python adapters or generic interchange layer rather than the native EngineCore catalog:
+
+- RPG Maker MV/MZ JSON game data.
+- Loose TyranoScript scenario `.ks` files (not packed `app.asar`).
+- Loose KiriKiri/KAG scenario scripts when no XP3 archive takes precedence.
+- Generic CSV/JSON string tables.
+
+Their presence in the application does not imply support for every archive or compiled format used by those engines.
 
 ### Remaining engine work
 
