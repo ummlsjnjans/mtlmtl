@@ -30,7 +30,7 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
       - name: Build Windows executable
-        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --collect-all PySide6 --collect-all keyring -m kotobridge
+        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all PySide6 --collect-all keyring src/kotobridge/__main__.py
       - name: Package
         shell: pwsh
         run: Compress-Archive -Path dist/KotoBridge/* -DestinationPath KotoBridge-windows-x64.zip
