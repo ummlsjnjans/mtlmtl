@@ -80,7 +80,7 @@ class AmbiguousEngineError(ValueError):
     def __init__(self, candidates: list[NativeEngineDefinition]):
         self.candidates = candidates
         super().__init__(
-            "Several built-in script formats may match this game. Choose the engine explicitly: "
+            "A script extension is shared or generic in this game folder. Choose the parser that matches the game: "
             + ", ".join(item.display_name for item in candidates)
         )
 
