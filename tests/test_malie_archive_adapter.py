@@ -146,6 +146,38 @@ def test_rebuilds_only_nested_exec_entry_and_preserves_archive_assets(
     assert archive_path.read_bytes() == original_archive
 
 
+
+def test_extracts_exec_from_plain_lib_with_bin_extension(tmp_path: Path, monkeypatch):
+    root, original_exec = create_archive_game(tmp_path)
+    original_path = root / "data" / "resources.lib"
+    binary_archive = root / "data" / "resources.bin"
+    original_path.rename(binary_archive)
+
+    inspection = fake_inspection(root)
+    inspection.data_archives = ["data/resources.bin"]
+    inspection.resource_candidates = ["data/resources.bin"]
+    monkeypatch.setattr(
+        "kotobridge.engines.malie.inspect_malie_game_folder",
+        lambda folder: inspection,
+    )
+
+    def fake_run_host(args, timeout=1800):
+        assert args[0] == "malie-extract"
+        assert Path(args[1]).read_bytes() == original_exec
+        Path(args[2]).write_text(
+            '{"kind":"dialogue","index":1,"source":"こんにちは","context":"Malie dialogue"}\n',
+            encoding="utf-8",
+        )
+        return {"success": True, "rows": 1}
+
+    monkeypatch.setattr("kotobridge.engines.malie._run_host", fake_run_host)
+    entries = MalieAdapter().extract(root)
+
+    assert len(entries) == 1
+    assert entries[0].source == "こんにちは"
+    assert entries[0].file == "data/resources.bin"
+
+
 def test_rejects_encrypted_archive_before_creating_partial_translation(tmp_path: Path, monkeypatch):
     root = tmp_path / "Kami no Yu"
     (root / "data").mkdir(parents=True)
