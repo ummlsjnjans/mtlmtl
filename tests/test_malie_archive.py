@@ -64,12 +64,12 @@ def build_nested_lib(inner: bytes, *, fmt: str = "LIB") -> bytes:
 def test_reads_flat_archive_and_finds_exec(tmp_path: Path, builder, signature: str):
     exec_bytes = b"EXEC source data"
     archive_path = tmp_path / "data.lib"
-    archive_path.write_bytes(builder([("exec.dat", exec_bytes), ("voice.dat", b"voice")]))
+    archive_path.write_bytes(builder([("exec.dat", exec_bytes), ("exec1.dat", b"second script chunk"), ("voice.dat", b"voice")]))
     archive = MalieArchive.open(archive_path)
 
     assert archive.format == signature
-    assert archive.files == ("exec.dat", "voice.dat")
-    assert archive.exec_entries() == ["exec.dat"]
+    assert archive.files == ("exec.dat", "exec1.dat", "voice.dat")
+    assert archive.exec_entries() == ["exec.dat", "exec1.dat"]
     assert archive.read_entry("EXEC.DAT") == exec_bytes
 
 
