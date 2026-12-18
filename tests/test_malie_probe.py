@@ -51,18 +51,24 @@ def test_inspect_pe_does_not_detect_unrelated_executable(tmp_path: Path) -> None
     assert evidence.confidence == "none"
 
 
-def test_game_folder_inventory_is_shallow_and_reports_data_files(tmp_path: Path) -> None:
+def test_game_folder_inventory_finds_nested_resources_without_following_links(tmp_path: Path) -> None:
     make_malie_pe(tmp_path / "malie.exe")
     (tmp_path / "kDays.dll").write_bytes(b"fixture")
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "system").mkdir()
     (tmp_path / "data" / "system" / "exec.dat").write_bytes(b"fixture")
     (tmp_path / "data" / "archive.lib").write_bytes(b"fixture")
+    (tmp_path / "data" / "voice" / "pack").mkdir(parents=True)
+    (tmp_path / "data" / "voice" / "pack" / "stream.lib").write_bytes(b"fixture")
+    (tmp_path / "data" / "scripts").mkdir()
+    (tmp_path / "data" / "scripts" / "exec_extra.dat").write_bytes(b"fixture")
 
     inspection = inspect_malie_game_folder(tmp_path)
 
     assert inspection.engine == "Malie System"
     assert inspection.has_data_directory is True
     assert "data/system/exec.dat" in inspection.loose_exec_files
+    assert "data/scripts/exec_extra.dat" in inspection.loose_exec_files
     assert "data/archive.lib" in inspection.data_archives
+    assert "data/voice/pack/stream.lib" in inspection.data_archives
     assert "kDays.dll" in inspection.malie_support_files
