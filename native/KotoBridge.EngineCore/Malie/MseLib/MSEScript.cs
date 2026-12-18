@@ -27,6 +27,11 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         public List<LineItem> Strings { get; private set; }
         public MSEScript(byte[] data)
         {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+            if (data.Length < 32 || data.Length > 512 * 1024 * 1024)
+                throw new InvalidDataException("Malie EXEC size is outside the supported safety limits.");
+
             var parser = new VMParser(data);
             Magic = parser.Magic;
             Vars = parser.Vars;
