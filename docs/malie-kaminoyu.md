@@ -16,6 +16,8 @@ The surrounding folder shown in File Explorer is named `Kaminoyu`, suggesting *K
 KotoBridge includes a native Malie VM parser/rebuilder ported from the MIT-licensed [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor). The integrated source lives at `native/KotoBridge.EngineCore/Malie/MseLib/`; its MIT notice is preserved beside the source. It is compiled into KotoBridge's existing EngineCore and called by the internal EngineHost. Users do not install or launch another Malie tool.
 
 The adapter currently extracts EXEC scripts from:
+It scans nested `data/` resources without assuming that every `.dat` or `.bin` file is a Malie archive. Known plain `LIB\0` and `LIBU` signatures are checked under `.dat`, `.lib`, `.libu`, `.bin`, `.pak`, `.arc`, `.pac` and `.pck` names; unknown signatures are left untouched. Numbered archive entries such as `exec1.dat` and `exec_01.dat` are also recognized. If extraction finds no supported script, the diagnostic lists likely container paths, sizes and the first 16 bytes so a game-specific layout can be identified without modifying the files.
+
 - loose resources such as `data/system/exec.dat` and `data/exec.dat`;
 - nested EXEC entries inside unencrypted `LIB` archives;
 - nested EXEC entries inside Unicode-name `LIBU` archives.
