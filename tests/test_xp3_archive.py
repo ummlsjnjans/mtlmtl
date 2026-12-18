@@ -80,7 +80,7 @@ def test_xp3_reads_plain_and_zlib_compressed_indexes_and_segments(tmp_path: Path
 
 
 def test_xp3_rebuild_appends_script_and_preserves_unchanged_payload_bytes(tmp_path: Path):
-    original_script = b"#Alice\n\u3053\u3093\u306b\u3061\u306f[r]\n"
+    original_script = ("#Alice\nこんにちは[r]\n").encode("utf-8")
     original_voice = b"audio bytes must remain unchanged"
     path = tmp_path / "original.xp3"
     path.write_bytes(build_xp3([
@@ -129,7 +129,7 @@ def test_xp3_refuses_encrypted_entries_and_unsafe_paths(tmp_path: Path):
 def test_kag_adapter_extracts_and_patches_ks_entries_inside_xp3(tmp_path: Path):
     root = tmp_path / "game"
     root.mkdir()
-    original_script = b"#Alice\n\u3053\u3093\u306b\u3061\u306f[r]\n"
+    original_script = ("#Alice\nこんにちは[r]\n").encode("utf-8")
     original_voice = b"voice resource"
     archive_path = root / "data.xp3"
     archive_path.write_bytes(build_xp3([
