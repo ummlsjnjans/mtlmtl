@@ -210,37 +210,72 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
     else:
         result.notes.append("No Malie System PE marker was found in the game's root executables.")
 
-    data_dir = next((p for p in (root / "data", root / "Data") if p.is_dir()), None)
+    data_dir = next(
+        (candidate for candidate in (root / "data", root / "Data")
+         if candidate.is_dir() and not candidate.is_symlink()),
+        None,
+    )
     result.has_data_directory = data_dir is not None
 
     seen: set[Path] = set()
-    for pattern in ("data*.dat", "*.lib", "*.libp", "*.libu", "*.dat"):
-        for item in root.glob(pattern):
-            if item.is_file() and not item.is_symlink():
-                resolved = item.resolve()
-                if resolved not in seen:
-                    result.data_archives.append(_safe_rel(root, item))
-                    seen.add(resolved)
+
+    def add_archive_candidate(item: Path) -> None:
+        if item.is_file() and not item.is_symlink() and item.suffix.casefold() in {
+            ".dat", ".lib", ".libp", ".libu"
+        }:
+            resolved = item.resolve()
+            if resolved not in seen:
+                result.data_archives.append(_safe_rel(root, item))
+                seen.add(resolved)
+
+    # Check likely archive files alongside the executable.
+    try:
+        for item in root.iterdir():
+            add_archive_candidate(item)
+    except OSError as exc:
+        result.notes.append(f"Could not inventory root-level resources: {exc}")
 
     if data_dir:
-        for rel in (Path("system/exec.dat"), Path("exec.dat")):
-            item = data_dir / rel
-            if item.is_file() and not item.is_symlink():
-                result.loose_exec_files.append(_safe_rel(root, item))
-        for pattern in ("*.dat", "*.lib", "*.libp", "*.libu"):
-            for item in data_dir.glob(pattern):
-                if item.is_file() and not item.is_symlink():
-                    resolved = item.resolve()
-                    if resolved not in seen:
-                        result.data_archives.append(_safe_rel(root, item))
-                        seen.add(resolved)
-        system_dir = data_dir / "system"
-        if system_dir.is_dir():
-            for item in system_dir.glob("exec*"):
-                if item.is_file() and not item.is_symlink() and "exec" in item.name.casefold():
+        # Malie games commonly nest scripts and archives below data/system,
+        # data/resource, or other edition-specific subfolders. Walk the data
+        # tree without following links, with a hard cap for unusual folders.
+        pending: list[tuple[Path, int]] = [(data_dir, 0)]
+        visited_files = 0
+        maximum_files = 100_000
+        maximum_depth = 32
+        while pending and visited_files < maximum_files:
+            directory, depth = pending.pop()
+            try:
+                children = sorted(directory.iterdir(), key=lambda item: item.name.casefold())
+            except OSError as exc:
+                result.notes.append(f"Could not inspect resource directory {_safe_rel(root, directory)}: {exc}")
+                continue
+
+            for item in children:
+                if item.is_symlink():
+                    continue
+                try:
+                    if item.is_dir():
+                        if depth < maximum_depth:
+                            pending.append((item, depth + 1))
+                        continue
+                    if not item.is_file():
+                        continue
+                except OSError:
+                    continue
+
+                visited_files += 1
+                add_archive_candidate(item)
+                if item.name.casefold().startswith("exec"):
                     rel_name = _safe_rel(root, item)
                     if rel_name not in result.loose_exec_files:
                         result.loose_exec_files.append(rel_name)
+
+                if visited_files >= maximum_files:
+                    result.notes.append(
+                        f"Resource inventory stopped after the {maximum_files:,}-file safety limit."
+                    )
+                    break
 
     for name in ("kDays.dll", "maliegdf.dll", "maliesetup.dll", "malie.ini", "as.ini"):
         item = root / name
