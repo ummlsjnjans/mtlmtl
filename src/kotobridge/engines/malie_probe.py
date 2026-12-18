@@ -31,6 +31,7 @@ class MalieGameInspection:
     pe: PeEvidence | None = None
     has_data_directory: bool = False
     data_archives: list[str] | None = None
+    resource_candidates: list[str] | None = None
     loose_exec_files: list[str] | None = None
     malie_support_files: list[str] | None = None
     notes: list[str] | None = None
@@ -180,6 +181,7 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
     result = MalieGameInspection(
         root=str(root),
         data_archives=[],
+        resource_candidates=[],
         loose_exec_files=[],
         malie_support_files=[],
         notes=[],
@@ -228,10 +230,26 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
                 result.data_archives.append(_safe_rel(root, item))
                 seen.add(resolved)
 
+    def add_resource_candidate(item: Path) -> None:
+        if not item.is_file() or item.is_symlink():
+            return
+        suffix = item.suffix.casefold()
+        name = item.name.casefold()
+        likely_suffix = suffix in {
+            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".xp3"
+        }
+        likely_name = any(token in name for token in ("exec", "script", "scenario", "resource", "archive", "pack"))
+        if not (likely_suffix or likely_name):
+            return
+        relative = _safe_rel(root, item)
+        if relative not in result.resource_candidates and len(result.resource_candidates) < 100:
+            result.resource_candidates.append(relative)
+
     # Check likely archive files alongside the executable.
     try:
         for item in root.iterdir():
             add_archive_candidate(item)
+            add_resource_candidate(item)
     except OSError as exc:
         result.notes.append(f"Could not inventory root-level resources: {exc}")
 
@@ -266,6 +284,7 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
 
                 visited_files += 1
                 add_archive_candidate(item)
+                add_resource_candidate(item)
                 if item.name.casefold().startswith("exec"):
                     rel_name = _safe_rel(root, item)
                     if rel_name not in result.loose_exec_files:
@@ -288,7 +307,13 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
                 "The engine executable is present, but no common Malie archive/EXEC files were found at expected locations."
             )
         elif result.data_archives:
-            result.notes.append("Likely archive files were found but have not been opened or modified.")
+            result.notes.append("Likely .dat/.lib archive files were inventoried; their contents still need format validation.")
+        if result.resource_candidates and not result.data_archives:
+            result.notes.append(
+                "Other possible resource containers were found by extension or filename, but are not assumed to be Malie archives."
+            )
         if result.loose_exec_files:
             result.notes.append("A loose EXEC candidate was found; its exact script structure needs round-trip validation.")
+        if len(result.resource_candidates) >= 100:
+            result.notes.append("The diagnostic resource-candidate list was capped at 100 paths.")
     return result
