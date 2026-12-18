@@ -4,15 +4,21 @@ This project is a file-based visual-novel localization and patching workbench. T
 
 ## Strong reference projects
 
-### VNTextPatch-net8
+### Integrated native engine source: VNTextPatch-net8
 
-- Repository: https://github.com/rafael-vasconcellos/VNTextPatch-net8
-- License: MIT (repository's LICENSE file).
-- Role in KotoBridge: optional external parser/reinserter for engine formats not yet handled by native adapters.
-- CLI workflow: \`extractlocal <source> <scripts>\` and \`insertlocal <source> <scripts> <patched>\`. Its current README supports JSONL output by default; KotoBridge translates \`name\`, \`names\`, and \`message\` fields, then asks the tool to reinsert them.
-- Supported formats listed by its README include AdvHD, ArcGameEngine, Artemis, Ethornell/BGI, CatSystem2, Cyberworks C,system, KaGuYa, Kirikiri, Majiro, Musica, Mware, Propeller/Stuff Script, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Qlie, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, and YU-RIS.
-- Limitations: not every title made with a listed engine works without additional configuration or a game-specific parser. Some KiriKiri/KAG titles require game-specific character-name parsing.
-- KotoBridge does not currently bundle its code. It discovers a separately installed executable or a user-configured path, and calls its documented CLI.
+- Source reference: https://github.com/rafael-vasconcellos/VNTextPatch-net8
+- Upstream commit integrated: `abd6c85a8447e996b57d73d3c35d4b5397d5b115`
+- Upstream license: MIT; the original notice is preserved in `native/KotoBridge.EngineCore/UPSTREAM-LICENSE.txt`.
+- KotoBridge contains 123 selected C# engine-core source files under `native/KotoBridge.EngineCore/`, with the namespace adapted to `KotoBridge.EngineCore`.
+- The parsers and reinserters are compiled into KotoBridge's internal EngineCore and hosted by `native/KotoBridge.EngineHost/`. The Windows release publishes this host as a self-contained executable inside the KotoBridge app folder. KotoBridge does not execute or require the upstream VNTextPatch CLI, a separate installation, or a separately downloaded runtime.
+- The Python application sends structured JSONL extraction/insertion operations to the bundled host. Translation, project files, glossary, translation memory, provider selection, UI, and delta patch packaging remain KotoBridge-owned.
+- KotoBridge modifications include explicit parser selection when extensions overlap, safe bounded script-file enumeration, structured parser error reporting, standard JSONL string handling for plain-text TJS, and disabling the upstream YU-RIS path that could patch a game executable automatically.
+- Optional spreadsheet, Google Docs, Markdown, and YAML interchange features from the upstream application were not included; KotoBridge has its own translation project and CSV/JSON interchange.
+- The upstream project's advertised list is a format-support map, not a per-title guarantee. Encrypted, packed, modified, or version-specific game resources still require real-game extraction/reinsertion tests.
+
+### Integrated engine families
+
+AdvHD, ArcGameEngine, Artemis, Buriko General Interpreter/Ethornell, CatSystem2, Cyberworks C,system, KaGuYa, KiriKiri/KAG (including KAG text and SOC), KiriKiri TJS (source and compiled), Majiro, Musica, Mware, Propeller/Stuff Script, Qlie, RealLive, Ren'Py, ShSystem, Silky's/AI6WIN, Softpal, SystemNNN, TmrHiroAdvSystem, Whale, and YU-RIS are represented in the built-in catalog. The actual extension-to-parser mapping and disambiguation behavior is maintained in `src/kotobridge/engines/native_engine.py` and `native/KotoBridge.EngineHost/Program.cs`.
 
 ### RPGMTL
 
@@ -37,7 +43,7 @@ This project is a file-based visual-novel localization and patching workbench. T
 ## Research decisions
 
 1. Keep file patching separate from on-screen OCR/overlay translation. Screen translation is not a goal of this project.
-2. Keep translation UI, glossary, translation memory, provider selection, and project files in KotoBridge; use dedicated engine parsers/reinserters where they are more reliable.
+2. Keep translation UI, glossary, translation memory, provider selection, project files, and the engine runtime inside KotoBridge. EngineCore parsers are compiled into the app rather than launched as separate programs.
 3. Never rewrite an unknown or encrypted archive. An engine adapter must pass extraction/reinsertion round-trip tests before support is advertised.
 4. Preserve variables, markup, and engine control tokens. Reject translations that drop protected tokens.
 5. Keep the original installation untouched. Build a separate translated copy for testing.
@@ -45,6 +51,7 @@ This project is a file-based visual-novel localization and patching workbench. T
 7. Keep \`.kbpatch\` as a translation-data interchange format. It contains strings and source identifiers only, not executable patch scripts or game data.
 8. Prefer local models and official provider APIs. Unofficial free endpoints are not guaranteed or unlimited.
 9. Keep API keys on the user's machine. Never embed a shared key in the app or repository.
+10. Release builds must bundle the native engine host self-contained; end users must not install .NET or a separate engine parser.
 
 ## DeepL API status checked 2026-12-18
 
