@@ -146,10 +146,15 @@ class MalieAdapter(EngineAdapter):
         for relative in archive_paths:
             archive_path = _safe_game_file(root, relative)
             signature = _read_archive_signature(archive_path)
-            if signature == b"LIBP":
+            if signature == b"LIBP" or archive_path.suffix.casefold() == ".libp":
                 encrypted.append(relative)
                 continue
             if signature not in _SUPPORTED_EXEC_ARCHIVE_SIGNATURES:
+                if archive_path.suffix.casefold() == ".lib":
+                    raise ValueError(
+                        f"Unrecognized Malie .lib container {relative}; it may be encrypted or use an unsupported layout. "
+                        "The adapter stopped instead of skipping a possible script archive."
+                    )
                 continue
             try:
                 archive = MalieArchive.open(archive_path)
@@ -290,8 +295,8 @@ class MalieAdapter(EngineAdapter):
     def _stage_changed_resources(self, root: Path, output: Path, entries: list[TranslationEntry]) -> list[str]:
         game_root = root.expanduser().resolve()
         output = output.expanduser().resolve()
-        if output == game_root or game_root in output.parents:
-            raise ValueError("Choose a Malie patch staging folder outside the original game folder.")
+        if output == game_root or game_root in output.parents or output in game_root.parents:
+            raise ValueError("Choose a Malie patch staging folder separate from the original game folder and its parents.")
         if output.exists() and any(output.iterdir()):
             raise FileExistsError(f"Malie patch staging folder must be empty: {output}")
 
