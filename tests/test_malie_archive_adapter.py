@@ -150,7 +150,7 @@ def test_rejects_encrypted_archive_before_creating_partial_translation(tmp_path:
     root = tmp_path / "Kami no Yu"
     (root / "data").mkdir(parents=True)
     (root / "malie.exe").write_bytes(b"synthetic Malie marker")
-    (root / "data" / "data.lib").write_bytes(b"LIBP" + b"\0" * 128)
+    (root / "data" / "resources.lib").write_bytes(b"LIBP" + b"\0" * 128)
     monkeypatch.setattr(
         "kotobridge.engines.malie.inspect_malie_game_folder",
         lambda folder: fake_inspection(folder),
