@@ -67,9 +67,26 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             }
             Chapters = chapters;
         }
+        private const int MaximumTableItems = 1_000_000;
+
+        private static int ReadBoundedCount(BinaryReader reader, string tableName)
+        {
+            uint count = reader.ReadUInt32();
+            if (count > MaximumTableItems)
+                throw new InvalidDataException($"Malie {tableName} table count is not plausible: {count}.");
+            return (int)count;
+        }
+
+        private static void EnsureAvailable(BinaryReader reader, long byteCount, string fieldName)
+        {
+            if (byteCount < 0 || reader.BaseStream.Position < 0 ||
+                reader.BaseStream.Position > reader.BaseStream.Length - byteCount)
+                throw new InvalidDataException($"Malie {fieldName} extends beyond the EXEC file.");
+        }
+
         private void ReadVars(BinaryReader reader)
         {
-            var count = reader.ReadUInt32();
+            var count = ReadBoundedCount(reader, "variable");
             Vars = new List<VarItem>();
             for (int i = 0; i < count; i++)
             {
@@ -79,7 +96,10 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                     throw new Exception();
                 }
                 length &= 0x7fFFFFFF;
+                EnsureAvailable(reader, length, "variable name");
                 var bytes = reader.ReadBytes((int)length);
+                if (bytes.Length != (int)length)
+                    throw new InvalidDataException("Truncated Malie variable name.");
                 var name = Encoding.Unicode.GetString(bytes).TrimEnd('\0');
                 var parameters = new List<uint>();
                 while (true)
@@ -105,7 +125,7 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         private void ReadFunctions(BinaryReader reader)
         {
             Magic = reader.ReadUInt32();
-            var count = reader.ReadUInt32();
+            var count = ReadBoundedCount(reader, "function");
             FunctionsByName = new Dictionary<string, FunctionItem>();
             FunctionsById = new Dictionary<uint, FunctionItem>();
             Functions = new List<FunctionItem>();
@@ -117,10 +137,14 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                     throw new Exception();
                 }
                 length &= 0x7FFFFFFF;
+                EnsureAvailable(reader, (long)length + 12, "function record");
+                var nameBytes = reader.ReadBytes((int)length);
+                if (nameBytes.Length != (int)length)
+                    throw new InvalidDataException("Truncated Malie function name.");
 
                 var function = new FunctionItem
                 {
-                    Name = Encoding.Unicode.GetString(reader.ReadBytes((int)length)).TrimEnd('\0'),
+                    Name = Encoding.Unicode.GetString(nameBytes).TrimEnd('\0'),
                     Id = reader.ReadUInt32(),
                     Reserved0 = reader.ReadUInt32(),
                     VMCodeOffset = reader.ReadUInt32()
@@ -132,7 +156,7 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         }
         private void ReadLabels(BinaryReader reader)
         {
-            var count = reader.ReadUInt32();
+            var count = ReadBoundedCount(reader, "label");
             LabelsByName = new Dictionary<string, LabelItem>();
             Labels = new List<LabelItem>();
             for (int i = 0; i < count; i++)
@@ -144,9 +168,13 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                 }
 
                 length &= 0x7FFFFFFF;
+                EnsureAvailable(reader, (long)length + 4, "label record");
+                var nameBytes = reader.ReadBytes((int)length);
+                if (nameBytes.Length != (int)length)
+                    throw new InvalidDataException("Truncated Malie label name.");
                 var label = new LabelItem
                 {
-                    Name = Encoding.Unicode.GetString(reader.ReadBytes((int)length)).TrimEnd('\0'),
+                    Name = Encoding.Unicode.GetString(nameBytes).TrimEnd('\0'),
                     VMCodeOffset = reader.ReadUInt32()
                 };
                 LabelsByName.Add(label.Name, label);
@@ -179,7 +207,8 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         private void ReadVMData(BinaryReader reader)
         {
             VMDataLength = reader.ReadUInt32();
-            VMDataOffset = (uint)reader.BaseStream.Position;
+            EnsureAvailable(reader, VMDataLength, "VM data");
+            VMDataOffset = checked((uint)reader.BaseStream.Position);
             reader.BaseStream.Position += VMDataLength;
             //DataStrings = new List<StringItem>();
             //string text = null;
@@ -211,10 +240,12 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         private void ParseJmpTable(BinaryReader reader, List<uint> jmpTable, long end, ref uint pParma, ref StringItem pLastString, Stack<uint> vmStack, List<IJmpCommand> jumps)
         {
             var MALIE_END = FunctionsByName["MALIE_END"].Id;
-            while (reader.BaseStream.Position != end)
+            while (reader.BaseStream.Position < end)
             {
-                var offset = (uint)(reader.BaseStream.Position - VMCodeOffset);
+                var offset = checked((uint)(reader.BaseStream.Position - VMCodeOffset));
                 var command = ParseCommand(reader, ref pParma, ref pLastString, vmStack, jumps);
+                if (command is null || reader.BaseStream.Position > end)
+                    throw new InvalidDataException($"Unsupported or truncated Malie bytecode at 0x{offset:X}.");
                 CommandsTable.Add(offset, command);
                 Commands.Add(command);
                 command.Offset = offset;
@@ -230,6 +261,8 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                     jmpTable.Add(pParma);
                 }
             }
+            if (reader.BaseStream.Position != end)
+                throw new InvalidDataException("Malie jump-table parsing crossed the VM code boundary.");
         }
         private StringItem ReadDataString(BinaryReader reader, uint offset)
         {
@@ -496,6 +529,7 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         private List<ChapterStringConfig> ReadCode(BinaryReader reader, List<string> chapterName, List<uint> chapterIndex)
         {
             VMCodeLength = reader.ReadUInt32();
+            EnsureAvailable(reader, VMCodeLength, "VM code");
             DataStrings = new List<StringItem>();
             DataStringsByOffset = new Dictionary<uint, StringItem>();
             VMCodeOffset = (uint)reader.BaseStream.Position;
@@ -524,10 +558,12 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             uint pParma = 0;
             StringItem pLastString = null;
             var jumps = new List<IJmpCommand>();
-            while (reader.BaseStream.Position != end)
+            while (reader.BaseStream.Position < end)
             {
-                var offset = (uint)(reader.BaseStream.Position - VMCodeOffset);
+                var offset = checked((uint)(reader.BaseStream.Position - VMCodeOffset));
                 var command = ParseCommand(reader, ref pParma, ref pLastString, vmStack, jumps);
+                if (command is null || reader.BaseStream.Position > end)
+                    throw new InvalidDataException($"Unsupported or truncated Malie bytecode at 0x{offset:X}.");
                 command.Offset = offset;
                 CommandsTable.Add(offset, command);
                 Commands.Add(command);
@@ -602,6 +638,9 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                     }
                 }
             }
+            if (reader.BaseStream.Position != end)
+                throw new InvalidDataException("Malie VM code ended at an unexpected offset.");
+
             int index = 0;
             foreach (var jump in jumps)
             {
@@ -642,6 +681,9 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         private void ReadStrings(BinaryReader reader)
         {
             var count = reader.ReadInt32();
+            if (count < 0 || count > MaximumTableItems)
+                throw new InvalidDataException($"Malie string table count is not plausible: {count}.");
+            EnsureAvailable(reader, (long)count * 8 + 4, "string index");
             var ranges = new List<(int start, int length)>();
             for (int i = 0; i < count; i++)
             {
@@ -651,6 +693,15 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             }
             var tableLength = reader.ReadInt32();
             var startOffset = reader.BaseStream.Position;
+            if (tableLength < 0 || tableLength > reader.BaseStream.Length - startOffset)
+                throw new InvalidDataException("Malie string payload length is outside the EXEC file.");
+            foreach (var range in ranges)
+            {
+                if (range.start < 0 || range.length < 0 ||
+                    (long)range.start + range.length > tableLength ||
+                    (range.length & 1) != 0)
+                    throw new InvalidDataException("A Malie dialogue string range is invalid.");
+            }
             Strings = new List<LineItem>();
 
             for (int i = 0; i < count; i++)
@@ -659,6 +710,8 @@ namespace KotoBridge.EngineCore.Malie.MseLib
                 var length = ranges[i].length;
                 reader.BaseStream.Position = startOffset + offset;
                 var bytes = reader.ReadBytes(length);
+                if (bytes.Length != length)
+                    throw new InvalidDataException("Truncated Malie dialogue string.");
                 var line = Encoding.Unicode.GetString(bytes);
                 var text = new LineItem(line);
 
