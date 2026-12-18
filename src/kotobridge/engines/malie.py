@@ -7,7 +7,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from kotobridge.engines.base import EngineAdapter
-from kotobridge.engines.malie_archive import MalieArchive, MalieArchiveError
+from kotobridge.engines.malie_archive import EncryptedMalieArchive, MalieArchive, MalieArchiveError
+from kotobridge.engines.malie_camellia import profile_for_game
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
@@ -106,10 +107,11 @@ def _read_archive_signature(path: Path) -> bytes:
 
 
 class MalieAdapter(EngineAdapter):
-    """Native Malie VM extraction/reinsertion for loose and plain archived EXEC.
+    """Native Malie VM extraction/reinsertion for loose, plain, and profiled LIBP EXEC.
 
-    Loose EXEC plus unencrypted LIB/LIBU containers are supported. Encrypted
-    LIBP is detected and refused rather than guessed.
+    Loose EXEC and unencrypted LIB/LIBU are read directly. A known game profile
+    may unlock encrypted LIBP after the decrypted header and every index range
+    pass strict structural validation.
     """
 
     engine_id = "malie"
@@ -140,35 +142,59 @@ class MalieAdapter(EngineAdapter):
     @staticmethod
     def _archives_with_exec(
         root: Path, archive_paths: list[str]
-    ) -> list[tuple[str, MalieArchive, list[str]]]:
-        found: list[tuple[str, MalieArchive, list[str]]] = []
-        encrypted: list[str] = []
+    ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]]:
+        found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
+        encrypted_without_profile: list[str] = []
+        profile = profile_for_game(root)
+
         for relative in archive_paths:
             archive_path = _safe_game_file(root, relative)
             signature = _read_archive_signature(archive_path)
-            if signature == b"LIBP" or archive_path.suffix.casefold() == ".libp":
-                encrypted.append(relative)
-                continue
-            if signature not in _SUPPORTED_EXEC_ARCHIVE_SIGNATURES:
-                if archive_path.suffix.casefold() == ".lib":
-                    raise ValueError(
-                        f"Unrecognized Malie .lib container {relative}; it may be encrypted or use an unsupported layout. "
-                        "The adapter stopped instead of skipping a possible script archive."
-                    )
-                continue
-            try:
-                archive = MalieArchive.open(archive_path)
-            except MalieArchiveError as exc:
-                raise ValueError(f"Could not safely read Malie archive {relative}: {exc}") from exc
-            exec_names = archive.exec_entries()
-            if exec_names:
-                found.append((relative, archive, exec_names))
+            suffix = archive_path.suffix.casefold()
 
-        if encrypted:
+            if signature in _SUPPORTED_EXEC_ARCHIVE_SIGNATURES:
+                try:
+                    archive = MalieArchive.open(archive_path)
+                except MalieArchiveError as exc:
+                    raise ValueError(f"Could not safely read Malie archive {relative}: {exc}") from exc
+                exec_names = archive.exec_entries()
+                if exec_names:
+                    found.append((relative, archive, exec_names))
+                continue
+
+            # Encrypted LIBP archives have no plaintext signature on disk. Only
+            # try an encrypted parse when a game-specific profile is known, and
+            # only accept it after the decrypted index validates end-to-end.
+            if profile is not None and suffix in {".dat", ".bin", ".lib", ".libp"}:
+                try:
+                    archive = EncryptedMalieArchive.open(archive_path, profile)
+                except MalieArchiveError as exc:
+                    if suffix in {".lib", ".libp"}:
+                        raise ValueError(
+                            f"Could not validate encrypted Malie archive {relative} with the "
+                            f"{profile.name} profile: {exc}"
+                        ) from exc
+                    continue
+                exec_names = archive.exec_entries()
+                if exec_names:
+                    found.append((relative, archive, exec_names))
+                continue
+
+            if signature == b"LIBP" or suffix == ".libp":
+                encrypted_without_profile.append(relative)
+                continue
+
+            if suffix == ".lib":
+                raise ValueError(
+                    f"Unrecognized Malie .lib container {relative}; it may be encrypted or use an unsupported layout. "
+                    "The adapter stopped instead of skipping a possible script archive."
+                )
+
+        if encrypted_without_profile:
             raise ValueError(
-                "KotoBridge found encrypted LIBP archives and cannot safely determine whether they contain "
-                "additional scripts. The Malie extraction was stopped rather than creating a partial translation. "
-                "Encrypted archives: " + ", ".join(encrypted[:12])
+                "KotoBridge found encrypted Malie LIBP candidates, but no matching game profile is available "
+                "to validate them. The extraction stopped rather than creating a partial translation. "
+                "Candidates: " + ", ".join(encrypted_without_profile[:12])
             )
         return found
 
@@ -377,8 +403,7 @@ class MalieAdapter(EngineAdapter):
 
             for archive_index, (archive_relative, internal_groups) in enumerate(sorted(archive_groups.items())):
                 source_archive_path = _safe_game_file(game_root, archive_relative)
-                current_archive = MalieArchive.open(source_archive_path)
-                _, exec_names = available_archives[archive_relative]
+                current_archive, exec_names = available_archives[archive_relative]
                 exec_lookup = {name.casefold() for name in exec_names}
                 replacements: dict[str, bytes] = {}
                 for exec_index, (internal_path, group) in enumerate(sorted(internal_groups.items())):
