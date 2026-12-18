@@ -31,7 +31,7 @@ def test_export_game_patch_contains_only_changed_non_executable_files(tmp_path: 
 
     entry = TranslationEntry.build("こんにちは", "data/scenario.ks", ["kag-line", 0], "Dialogue", "Hello")
     project = Project(game, "test-engine", "Test VN engine", [entry])
-    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root: FakePatchAdapter())
+    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root, _engine_id=None: FakePatchAdapter())
 
     archive_path = tmp_path / "english-patch.zip"
     returned_path, count = project.export_game_patch(archive_path, "EN-US")
@@ -63,7 +63,7 @@ def test_export_game_patch_can_be_applied_with_backup(tmp_path: Path, monkeypatc
         "Test VN engine",
         [TranslationEntry.build("こんにちは", "data/scenario.ks", ["kag-line", 0], "Dialogue", "Hello")],
     )
-    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root: FakePatchAdapter())
+    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root, _engine_id=None: FakePatchAdapter())
     patch = tmp_path / "english-patch.zip"
     project.export_game_patch(patch, "EN-US")
 
@@ -90,6 +90,6 @@ def test_export_game_patch_rejects_archive_path_inside_game_folder(tmp_path: Pat
     project = Project(game, "test-engine", "Test engine", [
         TranslationEntry.build("Japanese", "scene.ks", [0], "Dialogue", "English")
     ])
-    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root: FakePatchAdapter())
+    monkeypatch.setattr("kotobridge.project.detect_engine", lambda _root, _engine_id=None: FakePatchAdapter())
     with pytest.raises(ValueError, match="outside the original game folder"):
         project.export_game_patch(game / "english.zip")
