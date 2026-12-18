@@ -271,7 +271,8 @@ class NativeEngineAdapter(EngineAdapter):
             for raw_rel in report["files"]:
                 rel = PurePosixPath(raw_rel).as_posix()
                 jsonl_path = scripts_dir.joinpath(*PurePosixPath(rel).parts)
-                source_file = self._source_file_from_jsonl(rel, self.definition.extension)
+                source_extension = "" if self.engine_id == "tmrhiro-text" else self.definition.extension
+                source_file = self._source_file_from_jsonl(rel, source_extension)
                 try:
                     lines = jsonl_path.read_text(encoding="utf-8-sig").splitlines()
                 except (OSError, UnicodeDecodeError) as exc:
@@ -378,7 +379,29 @@ class NativeEngineAdapter(EngineAdapter):
             if changed_rows == 0:
                 raise ValueError("There are no translated entries for this built-in engine.")
 
-            insert_report = _run_host(["insert", str(root), str(scripts_dir), str(output), self.engine_id])
+            source_extension = "" if self.engine_id == "tmrhiro-text" else self.definition.extension
+            manifest_items = []
+            for rel in grouped:
+                relative = PurePosixPath(rel)
+                if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+                    raise ValueError(f"Unsafe extracted script path: {rel}")
+                jsonl_file = (scripts_dir / Path(*relative.parts)).resolve()
+                try:
+                    jsonl_file.relative_to(scripts_dir.resolve())
+                except ValueError as exc:
+                    raise ValueError(f"Extracted script path escaped its workspace: {rel}") from exc
+                source_name = self._source_file_from_jsonl(rel, source_extension)
+                manifest_items.append({"input_script": source_name, "text_script": rel})
+
+            manifest_path = Path(temp_name) / "insert-manifest.json"
+            manifest_path.write_text(
+                json.dumps(manifest_items, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
+            insert_report = _run_host([
+                "insert", str(root), str(scripts_dir), str(output),
+                self.engine_id, str(manifest_path),
+            ])
             reported_files = insert_report.get("files") or []
             staged_files = self._list_staged_files(output)
             if reported_files:
