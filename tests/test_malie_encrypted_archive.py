@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import struct
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from kotobridge.engines.malie_archive import EncryptedMalieArchive, MalieArchiveError
+from kotobridge.engines.malie_camellia import (
+    KAMINOYU_PROFILE,
+    decrypt_block,
+    encrypt_block,
+)
+from kotobridge.engines.malie import MalieAdapter
+
+
+def _align(value: int, alignment: int) -> int:
+    return (value + alignment - 1) & ~(alignment - 1)
+
+
+def _encrypt_range(clear: bytes, offset: int = 0) -> bytes:
+    assert len(clear) % 16 == 0
+    return b"".join(
+        encrypt_block(clear[index:index + 16], offset + index, KAMINOYU_PROFILE)
+        for index in range(0, len(clear), 16)
+    )
+
+
+def build_encrypted_libp(files: list[tuple[str, bytes]]) -> bytes:
+    assert files
+    assert len(files) + 1 <= 100_000
+    record_count = len(files) + 1
+    header = bytearray(16)
+    header[:4] = b"LIBP"
+    struct.pack_into("<II", header, 4, record_count, len(files))
+
+    records = [bytearray(0x20)]
+    struct.pack_into("<I", records[0], 0x18, 1)
+    struct.pack_into("<I", records[0], 0x1C, len(files))
+
+    offsets: list[int] = []
+    payloads: list[tuple[int, bytes]] = []
+    cursor_units = 0
+    for index, (name, payload) in enumerate(files, start=1):
+        encoded = name.encode("cp932")
+        assert 0 < len(encoded) <= 20
+        record = bytearray(0x20)
+        record[:len(encoded)] = encoded
+        # The format stores a 16-bit flag at 0x16; the reader sees it in the
+        # high half of its 32-bit flags value (0x00010000).
+        struct.pack_into("<H", record, 0x16, 1)
+        struct.pack_into("<I", record, 0x18, index - 1)
+        struct.pack_into("<I", record, 0x1C, len(payload))
+        records.append(record)
+        offsets.append(cursor_units)
+        payloads.append((cursor_units * 0x400, payload))
+        cursor_units += _align(len(payload), KAMINOYU_PROFILE.alignment) // 0x400
+
+    index_data = b"".join(records)
+    offset_data = b"".join(struct.pack("<I", value) for value in offsets)
+    raw_end = 16 + len(index_data) + len(offset_data)
+    data_base = _align(raw_end, KAMINOYU_PROFILE.alignment)
+    plain = bytearray(data_base + cursor_units * 0x400)
+    plain[:16] = header
+    plain[16:16 + len(index_data)] = index_data
+    plain[16 + len(index_data):raw_end] = offset_data
+
+    for relative_offset, payload in payloads:
+        absolute = data_base + relative_offset
+        padded = payload + b"\0" * (_align(len(payload), KAMINOYU_PROFILE.alignment) - len(payload))
+        plain[absolute:absolute + len(padded)] = padded
+
+    encrypted = bytearray(len(plain))
+    for offset in range(0, len(plain), 16):
+        encrypted[offset:offset + 16] = encrypt_block(
+            plain[offset:offset + 16], offset, KAMINOYU_PROFILE
+        )
+    return bytes(encrypted)
+
+
+def test_kamino_camellia_block_cipher_round_trips_at_different_offsets():
+    block = bytes.fromhex("00112233445566778899aabbccddeeff")
+    for offset in (0, 16, 4096, 0x12340):
+        encrypted = encrypt_block(block, offset, KAMINOYU_PROFILE)
+        assert encrypted != block
+        assert decrypt_block(encrypted, offset, KAMINOYU_PROFILE) == block
+
+
+def test_encrypted_libp_reads_index_offsets_and_exec_entries(tmp_path: Path):
+    expected_exec = b"EXEC script resource test"
+    expected_voice = b"unchanged voice/resource data"
+    path = tmp_path / "data1.dat"
+    path.write_bytes(build_encrypted_libp([
+        ("exec.dat", expected_exec),
+        ("voice.dat", expected_voice),
+    ]))
+
+    archive = EncryptedMalieArchive.open(path, KAMINOYU_PROFILE)
+
+    assert archive.format == "LIBP"
+    assert archive.files == ("exec.dat", "voice.dat")
+    assert archive.exec_entries() == ["exec.dat"]
+    assert archive.read_entry("EXEC.DAT") == expected_exec
+    assert archive.read_entry("voice.dat") == expected_voice
+
+
+def test_encrypted_libp_rebuild_appends_exec_and_preserves_untouched_ciphertext(tmp_path: Path):
+    path = tmp_path / "original.dat"
+    original_exec = b"original executable script chunk"
+    original_voice = b"voice data must stay byte-for-byte unchanged"
+    path.write_bytes(build_encrypted_libp([
+        ("exec.dat", original_exec),
+        ("voice.dat", original_voice),
+    ]))
+    original = EncryptedMalieArchive.open(path, KAMINOYU_PROFILE)
+    original_voice_range = next(
+        entry for entry in original._files.values() if entry.name == "voice.dat"
+    )
+    source_bytes = path.read_bytes()
+    voice_ciphertext = source_bytes[
+        original_voice_range.data_offset:
+        original_voice_range.data_offset + _align(original_voice_range.size, 16)
+    ]
+
+    output = tmp_path / "patched.dat"
+    replacement = b"translated script text that has expanded quite a bit"
+    original.write_rebuilt(output, {"exec.dat": replacement})
+
+    rebuilt = EncryptedMalieArchive.open(output, KAMINOYU_PROFILE)
+    assert rebuilt.read_entry("exec.dat") == replacement
+    assert rebuilt.read_entry("voice.dat") == original_voice
+    rebuilt_voice_range = next(
+        entry for entry in rebuilt._files.values() if entry.name == "voice.dat"
+    )
+    rebuilt_voice_ciphertext = output.read_bytes()[
+        rebuilt_voice_range.data_offset:
+        rebuilt_voice_range.data_offset + _align(rebuilt_voice_range.size, 16)
+    ]
+    assert rebuilt_voice_ciphertext == voice_ciphertext
+    assert path.read_bytes() == source_bytes
+    assert output.stat().st_size > path.stat().st_size
+
+
+def test_encrypted_libp_rejects_unmatched_profile_without_mutating_source(tmp_path: Path):
+    path = tmp_path / "random.dat"
+    path.write_bytes(build_encrypted_libp([("exec.dat", b"script")]))
+    original = path.read_bytes()
+    wrong_key = (KAMINOYU_PROFILE.key[0] ^ 0x01020304,) + KAMINOYU_PROFILE.key[1:]
+    profile = replace(KAMINOYU_PROFILE, key=wrong_key)
+
+    with pytest.raises(MalieArchiveError, match="signature"):
+        EncryptedMalieArchive.open(path, profile)
+
+    assert path.read_bytes() == original
+
+
+def test_kaminoyu_archive_scanner_uses_the_game_profile(tmp_path: Path):
+    root = tmp_path / "Kaminoyu"
+    data_dir = root / "data"
+    data_dir.mkdir(parents=True)
+    archive_path = data_dir / "data1.dat"
+    archive_path.write_bytes(build_encrypted_libp([
+        ("exec.dat", b"script"),
+        ("bgm.dat", b"audio"),
+    ]))
+
+    result = MalieAdapter._archives_with_exec(root, ["data/data1.dat"])
+
+    assert len(result) == 1
+    relative, archive, exec_names = result[0]
+    assert relative == "data/data1.dat"
+    assert isinstance(archive, EncryptedMalieArchive)
+    assert exec_names == ["exec.dat"]
+    assert archive.read_entry("exec.dat") == b"script"
