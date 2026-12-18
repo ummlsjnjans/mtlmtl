@@ -91,7 +91,7 @@ class Xp3Archive:
             result += decoder.flush()
         except zlib.error as exc:
             raise Xp3ArchiveError(f"Could not decompress XP3 {label}: {exc}") from exc
-        if len(result) != expected_size or not decoder.eof:
+        if len(result) != expected_size or not decoder.eof or decoder.unused_data:
             raise Xp3ArchiveError(f"XP3 {label} does not match its declared unpacked size.")
         return result
 
@@ -158,13 +158,13 @@ class Xp3Archive:
                             f"Duplicate XP3 entry path (case-insensitive): {entry.name!r}."
                         )
                     seen.add(key)
+                    if len(entries) >= MAX_ENTRIES:
+                        raise Xp3ArchiveError("The XP3 archive contains too many file records.")
                     entries.append(entry)
             cursor = record_end
 
         if not entries:
             raise Xp3ArchiveError("The XP3 index contains no valid file records.")
-        if len(entries) > MAX_ENTRIES:
-            raise Xp3ArchiveError("The XP3 archive contains too many file records.")
         return cls(source, entries, file_size)
 
     @classmethod
@@ -235,9 +235,10 @@ class Xp3Archive:
         entry = self._by_name.get(name.casefold())
         if entry is None:
             raise FileNotFoundError(f"XP3 archive entry not found: {name}")
-        if entry.flags & 0x80000000:
+        if entry.flags:
             raise Xp3ArchiveError(
-                f"XP3 entry {entry.name!r} is encrypted. This build does not guess its game-specific cipher."
+                f"XP3 entry {entry.name!r} has encryption or unsupported flags (0x{entry.flags:08x}). "
+                "This build does not guess game-specific archive behavior."
             )
         if entry.unpacked_size > max_bytes:
             raise Xp3ArchiveError(f"XP3 entry {entry.name!r} exceeds the extraction limit.")
@@ -272,7 +273,7 @@ class Xp3Archive:
             result += decoder.flush()
         except zlib.error as exc:
             raise Xp3ArchiveError(f"Could not decompress XP3 entry {name!r}: {exc}") from exc
-        if len(result) != expected_size or not decoder.eof:
+        if len(result) != expected_size or not decoder.eof or decoder.unused_data:
             raise Xp3ArchiveError(f"XP3 entry {name!r} does not match its declared unpacked size.")
         return result
 
@@ -309,8 +310,11 @@ class Xp3Archive:
             if key not in self._by_name:
                 raise FileNotFoundError(f"XP3 archive entry not found: {name}")
             entry = self._by_name[key]
-            if entry.flags & 0x80000000:
-                raise Xp3ArchiveError(f"Cannot replace encrypted XP3 entry {entry.name!r} without its game cipher.")
+            if entry.flags:
+                raise Xp3ArchiveError(
+                    f"Cannot replace XP3 entry {entry.name!r} with encryption or unsupported flags "
+                    f"(0x{entry.flags:08x})."
+                )
             if not isinstance(data, bytes) or len(data) > MAX_ENTRY_BYTES:
                 raise Xp3ArchiveError(f"Replacement data for XP3 entry {name!r} is invalid or too large.")
             normalized[key] = data
