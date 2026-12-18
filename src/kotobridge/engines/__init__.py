@@ -44,6 +44,12 @@ def detect_engine(root: Path, engine_id: str | None = None):
         if adapter_type.detect(root):
             return adapter_type()
 
+    # XP3 archives can contain KAG scripts without any loose .ks files.
+    # Route those games to the archive-aware adapter before generic extension
+    # detection claims only a subset of the game resources.
+    if KagAdapter.has_packed_scripts(root):
+        return KagAdapter()
+
     candidates = find_native_engine_candidates(root)
     if len(candidates) > 1 or any(item.ambiguous for item in candidates):
         raise AmbiguousEngineError(candidates)
