@@ -92,9 +92,9 @@ The Malie host refuses to extract an EXEC unless parsing it and saving it withou
 
 ## Translation providers
 
-### Local Ollama
+### DeepL API
 
-The default provider is Ollama. Install it separately and download a model that fits the computer. KotoBridge defaults to `qwen2.5:7b`; set `KOTOBRIDGE_OLLAMA_MODEL` to use another installed model. Models are not bundled.
+KotoBridge supports the official DeepL API. API keys are stored through the operating system credential store when available; Developer-key usage is checked before requests and capped to avoid unexpected paid usage.
 
 ### Argos Translate
 
