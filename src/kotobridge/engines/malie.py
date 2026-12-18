@@ -8,6 +8,7 @@ from typing import Any
 
 from kotobridge.engines.base import EngineAdapter
 from kotobridge.engines.malie_archive import EncryptedMalieArchive, MalieArchive, MalieArchiveError
+from kotobridge.engines.malie_libu import EncryptedMalieLibUArchive
 from kotobridge.engines.malie_camellia import profile_for_game
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.native_engine import _run_host
@@ -146,7 +147,7 @@ class MalieAdapter(EngineAdapter):
         *,
         fail_if_no_exec: bool = False,
         profile_diagnostics: list[str] | None = None,
-    ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]]:
+    ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive | EncryptedMalieLibUArchive, list[str]]]:
         found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
         encrypted_without_profile: list[str] = []
         validated_without_exec: list[tuple[str, tuple[str, ...]]] = []
@@ -175,40 +176,63 @@ class MalieAdapter(EngineAdapter):
             if profile is not None and suffix in {".dat", ".bin", ".lib", ".libp"}:
                 try:
                     archive = EncryptedMalieArchive.open(archive_path, profile)
-                except MalieArchiveError as exc:
-                    message = str(exc)
-                    # Generic .dat/.bin files are only ignored when they fail the
-                    # encrypted LIBP signature/size probe. Once the profile decrypts
-                    # a LIBP header, malformed indexes must stop extraction rather
-                    # than silently dropping a potentially script-bearing archive.
-                    probe_miss = (
-                        "did not decrypt to a Malie LIBP signature" in message
-                        or "not 16-byte block aligned" in message
-                        or "outside the supported range" in message
-                    )
-                    if suffix in {".lib", ".libp"} or not probe_miss:
-                        raise ValueError(
-                            f"Could not validate encrypted Malie archive {relative} with the "
-                            f"{profile.name} profile: {exc}"
-                        ) from exc
-                    if profile_diagnostics is not None:
-                        profile_diagnostics.append(
-                            f"{relative}: profile did not decrypt a LIBP header ({message})."
+                except MalieArchiveError as libp_error:
+                    message = str(libp_error)
+                    if "did not decrypt to a Malie LIBP signature" not in message:
+                        # Once LIBP has decrypted, malformed metadata is a hard
+                        # validation failure; do not reinterpret it as another format.
+                        if suffix in {".lib", ".libp"} or (
+                            "not 16-byte block aligned" not in message
+                            and "outside the supported range" not in message
+                        ):
+                            raise ValueError(
+                                f"Could not validate encrypted Malie archive {relative} with the "
+                                f"{profile.name} profile: {libp_error}"
+                            ) from libp_error
+                        if profile_diagnostics is not None:
+                            profile_diagnostics.append(
+                                f"{relative}: profile could not be tested as encrypted LIBP ({message})."
+                            )
+                        continue
+
+                    # Malie can also encrypt LIBU directories. Its directory
+                    # records are Unicode 0x50-byte entries, not LIBP's index /
+                    # offset-table layout. Test that format with the same profile.
+                    try:
+                        archive = EncryptedMalieLibUArchive.open(archive_path, profile)
+                    except MalieArchiveError as libu_error:
+                        libu_message = str(libu_error)
+                        probe_miss = (
+                            "did not decrypt to a Malie LIBU signature" in libu_message
+                            or "not 16-byte block aligned" in libu_message
+                            or "outside the supported range" in libu_message
                         )
-                    continue
+                        if suffix in {".lib", ".libp"} or not probe_miss:
+                            raise ValueError(
+                                f"Could not validate encrypted Malie archive {relative} with the "
+                                f"{profile.name} profile as LIBP or LIBU: {libp_error}; {libu_error}"
+                            ) from libu_error
+                        if profile_diagnostics is not None:
+                            profile_diagnostics.append(
+                                f"{relative}: profile did not decrypt a LIBP or LIBU header "
+                                f"(LIBP: {libp_error}; LIBU: {libu_error})."
+                            )
+                        continue
+
                 exec_names = archive.exec_entries()
                 if exec_names:
                     found.append((relative, archive, exec_names))
                     if profile_diagnostics is not None:
                         profile_diagnostics.append(
-                            f"{relative}: encrypted LIBP index validated; "
+                            f"{relative}: encrypted {archive.format} index validated; "
                             f"{len(archive.files):,} entries, {len(exec_names):,} EXEC candidates."
                         )
                 else:
                     validated_without_exec.append((relative, archive.files[:20]))
                     if profile_diagnostics is not None:
                         profile_diagnostics.append(
-                            f"{relative}: encrypted LIBP index validated, but no supported EXEC filename was found."
+                            f"{relative}: encrypted {archive.format} index validated, "
+                            "but no supported EXEC filename was found."
                         )
                 continue
 
