@@ -70,10 +70,21 @@ DeepL's current Help Center says the API Developer plan has a one-time total all
 
 ## Malie System / Kami no Yu investigation (2026-12-18)
 
-The supplied \`malie.exe\` was inspected statically only; it was not launched. Its PE32 metadata identifies x86 and the binary contains a \`Malie System\` product/manifest marker and imports \`kDays.dll\`. KotoBridge's read-only probe reports \`very-high\` confidence for Malie System.
+The supplied `malie.exe` was inspected statically only; it was not launched. Its PE32 metadata identifies x86 and the binary contains a `Malie System` marker and imports `kDays.dll`. The surrounding File Explorer folder is named `Kaminoyu`, suggesting *Kami no Yu*, but this title identification is inferred from the folder name.
 
-The surrounding File Explorer folder is named \`Kaminoyu\`, suggesting the target is *Kami no Yu*. A separate public project, [raavqs/malie-tool](https://github.com/raavqs/malie-tool), advertises LIB, LIBP and LIBU archive listing/extraction/repacking and EXEC text import/export. Its README lists Kami no Yu as an expected compatibility target but explicitly says this is not a complete test report and compatibility is not guaranteed across editions. KotoBridge does not bundle or redistribute this executable. Its repository currently exposes a release binary and documentation rather than an auditable source implementation; check the project's own distribution terms before using it.
+### Native VM parser integration
 
-Another reference, [sechsKatze/Malie-EXEC-Binary-Text-Tool](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool), is MIT-licensed and documents extraction of \`exec.dat\` into UTF-16LE JSON followed by fixed-size in-place replacement. This is useful format research, but its slot-capacity limitation makes it unsuitable as a general English localization/repacking backend without a real sample and round-trip validation. KotoBridge does not copy its code.
+- Integrated the 23 non-AssemblyInfo C# source files from [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor) under `native/KotoBridge.EngineCore/Malie/MseLib/`.
+- The source is MIT-licensed; its notice and full license are preserved in that folder.
+- KotoBridge's own EngineHost exposes `malie-extract` and `malie-insert` commands; users do not install or launch MSEditor.
+- The adapter extracts dialogue, chapter/speaker context, names, and choices from loose EXEC files. It skips VM labels and chapter metadata as translation rows.
+- A no-change parse/save must be byte-identical before extraction. Reinsertion verifies source row identity and role, rebuilds the EXEC, reparses it, and requires a second byte-identical save before staging.
+- KotoBridge's delta patch pipeline packages only changed loose EXEC files, not unrelated resources.
 
-The screenshot shows a \`data\` folder and a 338 MB \`MED-120201(B12-09).bin\` with a matching \`.cue\`. The pair appears to be disc-image media, not evidence of a Malie resource archive; it must not be treated as a patch target without inspection. The actual contents of the \`data\` folder, LIB/LIBP/LIBU archive, or EXEC script were not supplied. Therefore KotoBridge's Malie adapter currently performs safe identification and a shallow inventory only. Extraction, translation write-back and installable Malie patch generation remain disabled pending a real archive/EXEC round-trip test for this exact game edition.
+### Archive boundary and exact-game status
+
+GARbro's MIT Malie archive readers are a format reference for plain LIB, Unicode-name LIBU, encrypted LIBP, and nested archive records. The current KotoBridge Malie adapter does not yet unpack or rebuild those containers. LIBP uses game-specific Camellia/CFI schemes and profiles; no key scheme is guessed. Archive-only games receive a clear unsupported-container error.
+
+The earlier screenshot showed a 338 MB `MED-120201(B12-09).bin` with a matching `.cue`; this appears to be disc-image media, not proof of a Malie resource archive. The actual `data` contents, LIB/LIBP/LIBU archive, and EXEC script for the user's target were not provided. Consequently, this is a native loose-EXEC implementation milestone, not confirmation that the user's *Kami no Yu* edition is fully patchable. It still needs exact-game round-trip and in-game validation.
+
+References: [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor), [GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie), [Malie EXEC slot reference](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool), and [raavqs/malie-tool release project](https://github.com/raavqs/malie-tool).
