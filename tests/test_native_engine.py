@@ -7,7 +7,6 @@ from kotobridge.engines.native_engine import (
     AmbiguousEngineError,
     ENGINE_DEFINITIONS,
     NativeEngineAdapter,
-    _source_file_from_jsonl,
     find_native_engine_candidates,
     get_native_engine,
 )
@@ -69,8 +68,8 @@ def test_yuris_detection_requires_its_index_file(tmp_path: Path):
 
 
 def test_jsonl_to_source_path_mapping_handles_extensionless_formats():
-    assert _source_file_from_jsonl("scenario/chapter.jsonl", ".ws2") == "scenario/chapter.ws2"
-    assert _source_file_from_jsonl("scenario/chapter.txt.jsonl", "") == "scenario/chapter.txt"
+    assert NativeEngineAdapter._source_file_from_jsonl("scenario/chapter.jsonl", ".ws2") == "scenario/chapter.ws2"
+    assert NativeEngineAdapter._source_file_from_jsonl("scenario/chapter.txt.jsonl", "") == "scenario/chapter.txt"
 
 
 def test_native_engine_extract_maps_character_names_and_dialogue(tmp_path: Path, monkeypatch):
