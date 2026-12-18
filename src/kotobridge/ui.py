@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMessageBox, QPushButton, QProgressBar, QTableWidget, QInputDialog,
     QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView,
     QSplitter, QTreeWidget, QTreeWidgetItem, QButtonGroup, QMenu,
-    QStackedWidget, QListWidget, QListWidgetItem,
+    QStackedWidget, QListWidget, QListWidgetItem, QTabWidget,
 )
 
 from kotobridge.memory import TranslationMemory
@@ -20,6 +20,7 @@ from kotobridge.engines.native_engine import AmbiguousEngineError, ENGINE_DEFINI
 from kotobridge.engines import detect_engine
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.archive_inspector import scan_folder as scan_archive_folder
+from kotobridge.engines.archive_inspector import load_source_inventory
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator
 from kotobridge.translation import TranslationService
@@ -678,9 +679,14 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         layout.addWidget(description)
 
+        tabs = QTabWidget()
+
+        scan_page = QWidget()
+        scan_layout = QVBoxLayout(scan_page)
+        scan_layout.setContentsMargins(6, 8, 6, 6)
         summary = QLabel("Scanning folder metadata…")
         summary.setObjectName("muted")
-        layout.addWidget(summary)
+        scan_layout.addWidget(summary)
 
         table = QTableWidget(0, 5)
         table.setHorizontalHeaderLabels(
@@ -696,7 +702,63 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(table, 1)
+        scan_layout.addWidget(table, 1)
+        tabs.addTab(scan_page, "Scan results")
+
+        catalog_page = QWidget()
+        catalog_layout = QVBoxLayout(catalog_page)
+        catalog_layout.setContentsMargins(6, 8, 6, 6)
+        catalog_filter = QLineEdit()
+        catalog_filter.setPlaceholderText("Search engine family, module, or source path…")
+        catalog_filter.setClearButtonEnabled(True)
+        catalog_layout.addWidget(catalog_filter)
+        inventory = load_source_inventory()
+        catalog_table = QTableWidget(len(inventory), 4)
+        catalog_table.setHorizontalHeaderLabels(
+            ["ENGINE FAMILY", "MODULE", "SOURCE FILE", "UPSTREAM SOURCE"]
+        )
+        catalog_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        catalog_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        catalog_table.setAlternatingRowColors(True)
+        catalog_table.verticalHeader().setVisible(False)
+        catalog_header = catalog_table.horizontalHeader()
+        catalog_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        catalog_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        catalog_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        catalog_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for row, item in enumerate(inventory):
+            values = (
+                item["engine_family"],
+                item["handler_module"],
+                item["source_file"],
+                item["source_url"],
+            )
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                if column == 3:
+                    cell.setToolTip(value)
+                catalog_table.setItem(row, column, cell)
+
+        def filter_catalog(query):
+            query = query.casefold().strip()
+            for row in range(catalog_table.rowCount()):
+                matches = not query or any(
+                    query in catalog_table.item(row, column).text().casefold()
+                    for column in range(catalog_table.columnCount())
+                )
+                catalog_table.setRowHidden(row, not matches)
+
+        catalog_filter.textChanged.connect(filter_catalog)
+        catalog_layout.addWidget(catalog_table, 1)
+        catalog_note = QLabel(
+            f"{len(inventory):,} compiled Arc*-named source modules. This is an upstream "
+            "source inventory, not a guarantee that every module is a working archive reader."
+        )
+        catalog_note.setObjectName("dialogNote")
+        catalog_note.setWordWrap(True)
+        catalog_layout.addWidget(catalog_note)
+        tabs.addTab(catalog_page, "GARbro catalogue")
+        layout.addWidget(tabs, 1)
 
         footer = QLabel(
             "Signature matches are candidates, not proof that an archive can be fully parsed. "
