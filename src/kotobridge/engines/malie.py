@@ -16,13 +16,12 @@ from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
 
 _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE = (
-    "How to interpret these checks:\\n"
-    "  - A LIBP/LIBU header miss means this selected profile did not validate either known encrypted archive layout.\\n"
-    "  - A LIBP fingerprint NO MATCH only rejects the standard empty-root marker under this profile; it does not prove the file is not Malie or rule out other variants.\\n"
-    "  - A candidate skipped by the raw-EXEC size limit was not tested by the VM parser.\\n"
+    "How to interpret these checks:\n"
+    "  - A LIBP/LIBU header miss means this selected profile did not validate either known encrypted archive layout.\n"
+    "  - A LIBP fingerprint NO MATCH only rejects the standard empty-root marker under this profile; it does not prove the file is not Malie or rule out other variants.\n"
+    "  - A candidate skipped by the raw-EXEC size limit was not tested by the VM parser.\n"
     "  - The resource inventory is metadata-only (name, size and first 16 bytes), not a full scan or identification of arbitrary containers."
 )
-
 
 from kotobridge.placeholders import validate_protected_tokens
 
@@ -488,7 +487,7 @@ class MalieAdapter(EngineAdapter):
                 "archives that match a validated game profile. When no named EXEC or readable archive exists, KotoBridge also tests up to eight small .dat/.bin/.exec candidates (32 MiB each, 64 MiB combined) as raw EXEC and accepts them only after the built-in VM parser validates translatable rows. This build includes the Kaminoyu Camellia profile and accepts a local Camellia/CFI profile in kotobridge-malie-profile.json. "
                 "Other game-specific or opaque containers remain unsupported.\n\n"
                 + (
-                    "Kaminoyu profile scan:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"
+                    "Configured profile checks:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"
                     if profile_for_game(game_root) is not None and profile_scan_details
                     else ""
                 )
@@ -499,7 +498,7 @@ class MalieAdapter(EngineAdapter):
                 )
                 + "Resource inventory (names, sizes and signatures only; files were not modified):\n"
                 + f"{resource_report}\n\n"
-                + _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE + "\\n\\n"
+                + _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE + "\n\n"
                 + "This means engine detection succeeded but no supported script container has been validated. "
                 "Do not rename or replace these files. The report describes the exact checks KotoBridge performed; it does not identify unknown formats."
             )
