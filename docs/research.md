@@ -74,17 +74,17 @@ The supplied `malie.exe` was inspected statically only; it was not launched. Its
 
 ### Native VM parser integration
 
-- Integrated the 23 non-AssemblyInfo C# source files from [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor) under `native/KotoBridge.EngineCore/Malie/MseLib/`.
-- The source is MIT-licensed; its notice and full license are preserved in that folder.
-- KotoBridge's own EngineHost exposes `malie-extract` and `malie-insert` commands; users do not install or launch MSEditor.
-- The adapter extracts dialogue, chapter/speaker context, names, and choices from loose EXEC files. It skips VM labels and chapter metadata as translation rows.
-- A no-change parse/save must be byte-identical before extraction. Reinsertion verifies source row identity and role, rebuilds the EXEC, reparses it, and requires a second byte-identical save before staging.
-- KotoBridge's delta patch pipeline packages only changed loose EXEC files, not unrelated resources.
+- Integrated 23 non-AssemblyInfo C# source files from [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor) under `native/KotoBridge.EngineCore/Malie/MseLib/`; the upstream MIT license and notice are preserved.
+- KotoBridge's own EngineHost exposes `malie-extract` and `malie-insert`; users do not install or launch MSEditor.
+- The adapter extracts dialogue, chapter/speaker context, names and choices from loose EXEC files and EXEC entries in plain LIB/LIBU archives.
+- The native parser must pass a byte-identical no-change save before extraction and after reinsertion. CI also downloads the upstream test EXEC to a temporary runner directory, modifies one dialogue row, rebuilds and re-parses it, verifies the source hash is unchanged, and deletes the fixture.
+- The plain LIB/LIBU reader checks container bounds and nested entries. The writer recalculates directory offsets and copies unchanged resource payloads and original gaps/padding into a separate archive.
+- KotoBridge does not bundle GARbro; its MIT archive readers were used as format research references only. The LIB/LIBU reader/writer here is native KotoBridge code.
 
 ### Archive boundary and exact-game status
 
-GARbro's MIT Malie archive readers are a format reference for plain LIB, Unicode-name LIBU, encrypted LIBP, and nested archive records. The current KotoBridge Malie adapter does not yet unpack or rebuild those containers. LIBP uses game-specific Camellia/CFI schemes and profiles; no key scheme is guessed. Archive-only games receive a clear unsupported-container error.
+Plain LIB and Unicode-name LIBU are supported for extracting and rebuilding EXEC entries. Encrypted LIBP is detected and refused. GARbro documents Camellia and CFI encryption schemes with per-game keys and alignment profiles; the public profile data includes a Kaminoyu Camellia/4096-byte-alignment entry, but that does not prove it matches the user's exact game edition. No encrypted archive writer is enabled until that profile passes a real archive round trip.
 
-The earlier screenshot showed a 338 MB `MED-120201(B12-09).bin` with a matching `.cue`; this appears to be disc-image media, not proof of a Malie resource archive. The actual `data` contents, LIB/LIBP/LIBU archive, and EXEC script for the user's target were not provided. Consequently, this is a native loose-EXEC implementation milestone, not confirmation that the user's *Kami no Yu* edition is fully patchable. It still needs exact-game round-trip and in-game validation.
+The earlier screenshot showed a 338 MB `MED-120201(B12-09).bin` with a matching `.cue`; this appears to be disc-image media, not proof of a Malie resource archive. The actual `data` contents and archives for the user's target were not supplied. This is now a native loose/unencrypted-archive implementation milestone, not confirmation that the user's *Kami no Yu* edition is fully patchable. Real archive and in-game validation remains necessary.
 
-References: [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor), [GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie), [Malie EXEC slot reference](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool), and [raavqs/malie-tool release project](https://github.com/raavqs/malie-tool).
+References: [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor), [GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie), [Malie EXEC slot reference](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool), [raavqs/malie-tool](https://github.com/raavqs/malie-tool), and the public [Kaminoyu archive profile in MalieDatPacker](https://github.com/Gertram/MalieDatPacker/blob/master/MalieDatPacker/keys/15.txt).
