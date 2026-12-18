@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
-from kotobridge.engines.malie_cipher import MalieProfile, decrypt_malie_block, encrypt_malie_block
+from kotobridge.engines.malie_cipher import MalieProfile, decrypt_malie_block, encrypt_malie_block, validate_malie_profile
 
 
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -545,8 +545,10 @@ class EncryptedMalieArchive:
             raise MalieArchiveError(
                 "The encrypted Malie archive size is outside the supported range or is not 16-byte block aligned."
             )
-        if len(profile.key) != 52 or any(value < 0 or value > 0xFFFFFFFF for value in profile.key):
-            raise MalieArchiveError("The selected Malie Camellia profile has an invalid expanded key.")
+        try:
+            validate_malie_profile(profile)
+        except ValueError as exc:
+            raise MalieArchiveError(str(exc)) from exc
 
         with source.open("rb") as stream:
             header = cls._decrypt_range(stream, file_size, 0, 16, profile, "header")
