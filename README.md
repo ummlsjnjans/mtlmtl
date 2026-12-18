@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.8. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.9. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -33,7 +33,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | CatSystem2 | `.cst` |
 | Cyberworks C,system | `.a0` |
 | KaGuYa | `message.dat` |
-| KiriKiri / KAG | `.ks`, `.soc`, and selected `.txt` scripts |
+| KiriKiri / KAG | loose `.ks`, `.soc`, selected `.txt`, and standard unencrypted XP3 `.ks` entries |
 | KiriKiri TJS | `.tjs` source and compiled scripts, selected internally by the file signature |
 | Majiro | `.mjo` |
 | Musica | `.sc` |
@@ -51,13 +51,13 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
 | Malie System | loose EXEC, unencrypted LIB/LIBU, and profile-validated encrypted LIBP/LIBU for Kaminoyu (Camellia, 4 KiB alignment); dialogue, narration, names, choices and available speaker/chapter context |
 
-KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
+KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose and standard unencrypted XP3 KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
 ### Engine selection and format ambiguity
 
 Some formats share extensions. A `.txt` file can belong to RealLive, Whale, TmrHiro, KiriKiri, or Artemis; `.bin` files are not automatically assumed to be ArcGameEngine data. KotoBridge presents the applicable built-in choices instead of guessing. KiriKiri TJS uses its own signature check to distinguish source from compiled scripts.
 
-A format being recognized does not mean every title built with it is supported without adjustment. Packed XP3 archives, unusual encryption, game-specific script layouts, and some proprietary containers still need individual investigation. KotoBridge will not silently rewrite an unknown archive.
+A format being recognized does not mean every title built with it is supported without adjustment. KotoBridge supports standard XP3 archives with plain or zlib-compressed indexes and plain or zlib-compressed segments when KAG `.ks` scripts are present. Encrypted XP3 entries, continuation-index chains, executable-embedded XP3 files, and game-specific scrambling still need individual investigation. KotoBridge will not silently rewrite an unknown archive.
 
 ### Current archive and game-layout boundaries
 
@@ -66,7 +66,7 @@ The engine table describes built-in parser integration. It does not claim that e
 | Engine / adapter | Current boundary |
 |---|---|
 | Malie System | Loose EXEC and unencrypted LIB/LIBU are supported. Encrypted LIBP and LIBU are supported with the built-in Kaminoyu Camellia profile when their decrypted directory indexes validate. Other unknown encryption profiles and opaque containers remain unsupported. |
-| KiriKiri / KAG | Loose `.ks`, `.soc`, and TJS script parsing is built in. XP3 archive extraction/repacking and game-specific scrambling/encryption are not included. |
+| KiriKiri / KAG | Loose `.ks`, `.soc`, and TJS parsing is built in. Standard unencrypted XP3 archives with `.ks` scenario entries can be extracted and rebuilt. Encrypted entries, continuation-index chains, and game-specific scrambling are not included. |
 | TyranoScript | The separate project adapter handles loose `data/scenario/*.ks` files. Packed `app.asar` projects are not supported by that adapter. |
 | Ren'Py | Loose `.rpy` source and available extracted string tables are supported. Compiled-only `.rpyc` decompilation and `.rpa` archive rebuilding are not included. |
 | YU-RIS | Indexed scripts selected through `yst_list.ybn` are supported. Additional YPF archive workflows remain future work. |
