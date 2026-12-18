@@ -49,8 +49,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
 | Whale | `.txt` |
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
-| Malie System | loose EXEC and EXEC inside unencrypted LIB/LIBU archives |
-| Malie System | loose EXEC VM scripts; dialogue, names and choices |
+| Malie System | loose EXEC and EXEC entries inside unencrypted LIB/LIBU archives; dialogue, narration, names, choices and available speaker/chapter context |
 
 KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
@@ -59,6 +58,20 @@ KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoS
 Some formats share extensions. A `.txt` file can belong to RealLive, Whale, TmrHiro, KiriKiri, or Artemis; `.bin` files are not automatically assumed to be ArcGameEngine data. KotoBridge presents the applicable built-in choices instead of guessing. KiriKiri TJS uses its own signature check to distinguish source from compiled scripts.
 
 A format being recognized does not mean every title built with it is supported without adjustment. Packed XP3 archives, unusual encryption, game-specific script layouts, and some proprietary containers still need individual investigation. KotoBridge will not silently rewrite an unknown archive.
+
+### Current archive and game-layout boundaries
+
+The engine table describes built-in parser integration. It does not claim that every title, edition, archive variant, or encoding has passed a real-game test. These are the main limits to keep in mind:
+
+| Engine / adapter | Current boundary |
+|---|---|
+| Malie System | Loose EXEC and EXEC in unencrypted LIB/LIBU are supported. Encrypted LIBP and opaque encrypted archives using generic names such as `.dat` are not supported yet. |
+| KiriKiri / KAG | Loose `.ks`, `.soc`, and TJS script parsing is built in. XP3 archive extraction/repacking and game-specific scrambling/encryption are not included. |
+| TyranoScript | The separate project adapter handles loose `data/scenario/*.ks` files. Packed `app.asar` projects are not supported by that adapter. |
+| Ren'Py | Loose `.rpy` source and available extracted string tables are supported. Compiled-only `.rpyc` decompilation and `.rpa` archive rebuilding are not included. |
+| YU-RIS | Indexed scripts selected through `yst_list.ybn` are supported. Additional YPF archive workflows remain future work. |
+| RPG Maker | The separate adapter targets MV/MZ JSON data. XP, VX, and VX Ace Ruby Marshal / archive workflows are not included. |
+| Other EngineCore parsers | Parser integration is present for the formats in the table, but each title still needs representative extraction/reinsertion validation before its compatibility can be treated as confirmed. |
 
 ### What is built in
 
