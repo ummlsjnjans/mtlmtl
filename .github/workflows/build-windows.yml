@@ -88,7 +88,7 @@ jobs:
       - name: Run Python tests
         run: python -m pytest -q
       - name: Build KotoBridge desktop app
-        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all keyring src/kotobridge/__main__.py
+        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all keyring --add-data "src/kotobridge/data;kotobridge/data" src/kotobridge/__main__.py
       - name: Bundle native engine runtime inside the app
         shell: pwsh
         run: |
@@ -101,6 +101,8 @@ jobs:
           Copy-Item LICENSE dist/KotoBridge/licenses/KotoBridge-LICENSE.txt -Force
           Copy-Item licenses/CAMELLIA-NOTICE.md dist/KotoBridge/licenses/CAMELLIA-NOTICE.md -Force
           Copy-Item licenses/GARBRO-MALIE-REFERENCE-NOTICE.md dist/KotoBridge/licenses/GARBRO-MALIE-REFERENCE-NOTICE.md -Force
+          Copy-Item licenses/GARBRO-LICENSE.txt dist/KotoBridge/licenses/GARBRO-LICENSE.txt -Force
+          Copy-Item licenses/GARBRO-NOTICE.md dist/KotoBridge/licenses/GARBRO-NOTICE.md -Force
           Copy-Item native/KotoBridge.EngineCore/UPSTREAM-LICENSE.txt dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-LICENSE.txt -Force
           Copy-Item native/KotoBridge.EngineCore/UPSTREAM-NOTICE.md dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-NOTICE.md -Force
           Copy-Item native/KotoBridge.EngineCore/Malie/MseLib/MSE-LICENSE.txt dist/KotoBridge/licenses/MALIE-MSE-LICENSE.txt -Force

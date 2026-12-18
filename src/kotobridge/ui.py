@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMessageBox, QPushButton, QProgressBar, QTableWidget, QInputDialog,
     QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView,
     QSplitter, QTreeWidget, QTreeWidgetItem, QButtonGroup, QMenu,
-    QStackedWidget, QListWidget, QListWidgetItem,
+    QStackedWidget, QListWidget, QListWidgetItem, QTabWidget,
 )
 
 from kotobridge.memory import TranslationMemory
@@ -19,6 +19,8 @@ from kotobridge.project import Project
 from kotobridge.engines.native_engine import AmbiguousEngineError, ENGINE_DEFINITIONS
 from kotobridge.engines import detect_engine
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
+from kotobridge.engines.archive_inspector import scan_folder as scan_archive_folder
+from kotobridge.engines.archive_inspector import load_source_inventory
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator
 from kotobridge.translation import TranslationService
@@ -49,6 +51,19 @@ class TranslationWorker(QRunnable):
                 progress=lambda done, total: self.signals.progress.emit(done, total),
             )
             self.signals.finished.emit(result)
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+
+
+class ArchiveScanWorker(QRunnable):
+    def __init__(self, root: Path):
+        super().__init__()
+        self.root = root
+        self.signals = WorkerSignals()
+
+    def run(self):
+        try:
+            self.signals.finished.emit(scan_archive_folder(self.root))
         except Exception as exc:
             self.signals.failed.emit(str(exc))
 
@@ -157,6 +172,11 @@ class MainWindow(QMainWindow):
         self.import_patch_home_button.setObjectName("secondaryButton")
         self.import_patch_home_button.clicked.connect(self.import_patch)
         heading_row.addWidget(self.import_patch_home_button)
+
+        self.archive_inspector_home_button = QPushButton("Inspect archives")
+        self.archive_inspector_home_button.setObjectName("secondaryButton")
+        self.archive_inspector_home_button.clicked.connect(self.inspect_archives_dialog)
+        heading_row.addWidget(self.archive_inspector_home_button)
 
         self.queue_home_button = QPushButton("Queue")
         self.queue_home_button.setObjectName("secondaryButton")
@@ -356,6 +376,7 @@ class MainWindow(QMainWindow):
         for label, callback in (
             ("Save project", self.save_project),
             ("Import translations (.kbpatch)", self.import_patch),
+            ("Inspect archive formats…", self.inspect_archives_dialog),
             ("Edit glossary and style guide…", self.edit_glossary),
         ):
             action = QAction(label, self)
@@ -625,6 +646,176 @@ class MainWindow(QMainWindow):
             candidate = PROJECT_DIR / f"{base} ({suffix}).kotobridge.json"
             suffix += 1
         return candidate
+
+    def inspect_archives_dialog(self):
+        folder = QFileDialog.getExistingDirectory(
+            self, "Inspect archive formats", str(Path.home())
+        )
+        if not folder:
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("GARbro Archive Inspector")
+        dialog.setMinimumSize(900, 560)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+
+        heading = QLabel("Archive Inspector")
+        heading.setObjectName("dialogHeading")
+        layout.addWidget(heading)
+
+        location = QLabel(folder)
+        location.setObjectName("dialogNote")
+        location.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(location)
+
+        description = QLabel(
+            "GARbro-derived format inventory. This scan reads filenames, file sizes, "
+            "and at most the first 64 bytes of each regular file. It does not open, "
+            "decrypt, decompress, preview, extract, or modify archive contents."
+        )
+        description.setObjectName("dialogNote")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        tabs = QTabWidget()
+
+        scan_page = QWidget()
+        scan_layout = QVBoxLayout(scan_page)
+        scan_layout.setContentsMargins(6, 8, 6, 6)
+        summary = QLabel("Scanning folder metadata…")
+        summary.setObjectName("muted")
+        scan_layout.addWidget(summary)
+
+        table = QTableWidget(0, 5)
+        table.setHorizontalHeaderLabels(
+            ["FILE", "SIZE", "FORMAT / CANDIDATE", "ENGINE FAMILY", "EVIDENCE"]
+        )
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setAlternatingRowColors(True)
+        table.verticalHeader().setVisible(False)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        scan_layout.addWidget(table, 1)
+        tabs.addTab(scan_page, "Scan results")
+
+        catalog_page = QWidget()
+        catalog_layout = QVBoxLayout(catalog_page)
+        catalog_layout.setContentsMargins(6, 8, 6, 6)
+        catalog_filter = QLineEdit()
+        catalog_filter.setPlaceholderText("Search engine family, module, or source path…")
+        catalog_filter.setClearButtonEnabled(True)
+        catalog_layout.addWidget(catalog_filter)
+        inventory = load_source_inventory()
+        catalog_table = QTableWidget(len(inventory), 4)
+        catalog_table.setHorizontalHeaderLabels(
+            ["ENGINE FAMILY", "MODULE", "SOURCE FILE", "UPSTREAM SOURCE"]
+        )
+        catalog_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        catalog_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        catalog_table.setAlternatingRowColors(True)
+        catalog_table.verticalHeader().setVisible(False)
+        catalog_header = catalog_table.horizontalHeader()
+        catalog_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        catalog_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        catalog_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        catalog_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        for row, item in enumerate(inventory):
+            values = (
+                item["engine_family"],
+                item["handler_module"],
+                item["source_file"],
+                item["source_url"],
+            )
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                if column == 3:
+                    cell.setToolTip(value)
+                catalog_table.setItem(row, column, cell)
+
+        def filter_catalog(query):
+            query = query.casefold().strip()
+            for row in range(catalog_table.rowCount()):
+                matches = not query or any(
+                    query in catalog_table.item(row, column).text().casefold()
+                    for column in range(catalog_table.columnCount())
+                )
+                catalog_table.setRowHidden(row, not matches)
+
+        catalog_filter.textChanged.connect(filter_catalog)
+        catalog_layout.addWidget(catalog_table, 1)
+        catalog_note = QLabel(
+            f"{len(inventory):,} compiled Arc*-named source modules. This is an upstream "
+            "source inventory, not a guarantee that every module is a working archive reader."
+        )
+        catalog_note.setObjectName("dialogNote")
+        catalog_note.setWordWrap(True)
+        catalog_layout.addWidget(catalog_note)
+        tabs.addTab(catalog_page, "GARbro catalogue")
+        layout.addWidget(tabs, 1)
+
+        footer = QLabel(
+            "Signature matches are candidates, not proof that an archive can be fully parsed. "
+            "Extension-only matches are ambiguous hints. Unknown formats are left unidentified."
+        )
+        footer.setObjectName("dialogNote")
+        footer.setWordWrap(True)
+        layout.addWidget(footer)
+
+        close_button = QPushButton("Close")
+        close_button.setObjectName("secondaryButton")
+        close_button.clicked.connect(dialog.close)
+        layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+
+        worker = ArchiveScanWorker(Path(folder))
+        self._archive_scan_worker = worker
+        self._archive_scan_dialog = dialog
+
+        def show_report(report):
+            summary.setText(
+                f"Scanned {report.files_scanned:,} files · "
+                f"{len(report.candidates):,} archive candidates · "
+                f"{report.source_module_count:,} GARbro ArcFormats source modules indexed"
+                + (" · file limit reached" if report.limit_reached else "")
+            )
+            table.setRowCount(len(report.candidates))
+            for row, candidate in enumerate(report.candidates):
+                values = (
+                    candidate.relative_path,
+                    f"{candidate.size:,} bytes",
+                    f"{candidate.format_name} · {candidate.confidence}",
+                    candidate.engine_family,
+                    candidate.evidence,
+                )
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    if column == 0:
+                        item.setToolTip(str(Path(folder) / candidate.relative_path))
+                    table.setItem(row, column, item)
+            if not report.candidates:
+                summary.setText(
+                    f"Scanned {report.files_scanned:,} files · no indexed signature or "
+                    "known archive-extension candidates found · "
+                    f"{report.source_module_count:,} GARbro source modules indexed"
+                )
+            if self._archive_scan_worker is worker:
+                self._archive_scan_worker = None
+
+        def show_error(message):
+            summary.setText(f"Archive scan failed: {message}")
+            if self._archive_scan_worker is worker:
+                self._archive_scan_worker = None
+
+        worker.signals.finished.connect(show_report)
+        worker.signals.failed.connect(show_error)
+        self.thread_pool.start(worker)
+        dialog.show()
 
     def new_project_dialog(self):
         dialog = QDialog(self)
