@@ -129,7 +129,7 @@ def test_malie_export_refuses_translation_that_drops_game_placeholder(tmp_path: 
     assert invoked is False
 
 
-def test_malie_refuses_archive_only_game_until_container_profile_is_supported(tmp_path: Path, monkeypatch):
+def test_malie_refuses_folder_with_no_valid_exec_resource(tmp_path: Path, monkeypatch):
     root = make_game(tmp_path)
     (root / "data" / "system" / "exec.dat").unlink()
     monkeypatch.setattr(
@@ -137,7 +137,7 @@ def test_malie_refuses_archive_only_game_until_container_profile_is_supported(tm
         lambda folder: fake_inspection(folder, []),
     )
 
-    with pytest.raises(ValueError, match="does not yet open LIB/LIBU archives"):
+    with pytest.raises(ValueError, match="no loose EXEC or EXEC entry in an unencrypted LIB/LIBU archive"):
         MalieAdapter().extract(root)
 
 
