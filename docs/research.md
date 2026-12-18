@@ -34,6 +34,15 @@ AdvHD, ArcGameEngine, Artemis, Buriko General Interpreter/Ethornell, CatSystem2,
 - Useful reference for extracting and reinserting WOLF RPG Editor strings while keeping a separate translation-patch directory.
 - Not integrated yet.
 
+
+### KiriKiri XP3 archive handling
+
+- KotoBridge uses [GARbro's XP3 reader](https://github.com/morkt/GARbro/blob/master/ArcFormats/KiriKiri/ArcXP3.cs) as a format reference; no GARbro code or runtime is bundled.
+- KotoBridge's independent `src/kotobridge/engines/xp3.py` reader validates the standard XP3 signature, index pointer, plain/zlib index records, UTF-16LE resource names, segment bounds, and declared packed/unpacked lengths.
+- The KAG adapter discovers `.ks` scenario entries in standard XP3 archives, extracts their dialogue through the existing KAG line parser, and stages translated archives separately from the original game folder.
+- The writer appends replacement script payloads and a new plain XP3 index. Untouched archive bytes and file payloads are retained, and the staged archive is reopened to verify replacement contents.
+- Current limits are explicit: encrypted XP3 entries, continuation-index chains, executable-embedded XP3 containers, game-specific encryption and scrambled script variants are not supported. The adapter refuses unsupported entry flags rather than guessing a cipher.
+
 ### KirikiriTools
 
 - Repository: https://github.com/arcusmaximus/KirikiriTools
@@ -85,7 +94,7 @@ The supplied `malie.exe` was inspected statically only; it was not launched. Its
 
 ### Archive boundary and exact-game status
 
-Plain LIB and Unicode-name LIBU are supported for extracting and rebuilding EXEC entries. A clear `LIBP` signature or explicit `.libp` file is refused, as is an unrecognized `.lib` container. Encrypted LIBP files may use generic `.dat` names and encrypted headers; without a verified key/profile those files cannot reliably be distinguished from unrelated .dat resources. They remain unsupported and are not claimed as detected. GARbro documents Camellia and CFI encryption schemes with per-game keys and alignment profiles; a public Kaminoyu profile entry is only a lead, not proof that it matches the user's exact edition. No encrypted archive writer is enabled.
+Plain LIB and Unicode-name LIBU are supported for extracting and rebuilding EXEC entries. Profile-gated encrypted LIBP and LIBU readers are also present for the Kaminoyu Camellia profile; they validate the decrypted header and complete directory structure before accepting an archive, and encrypted writers append changed script payloads while preserving untouched ciphertext. This is still profile-specific support, not proof that the user's exact edition uses the tested layout. Other encryption schemes, including the separate CFI scheme documented by GARbro, are not guessed.
 
 The earlier screenshot showed a 338 MB `MED-120201(B12-09).bin` with a matching `.cue`; this appears to be disc-image media, not proof of a Malie resource archive. The actual `data` contents and archives for the user's target were not supplied. This is a native loose/unencrypted-archive implementation milestone, not confirmation that the user's *Kami no Yu* edition is fully patchable. Real archive and in-game validation remains necessary.
 
