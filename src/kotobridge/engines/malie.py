@@ -340,8 +340,7 @@ class MalieAdapter(EngineAdapter):
                 f"Loose EXEC-name candidates: {len(loose_execs)}\n"
                 f"Archive candidates: {len(archives)}\n\n"
                 "Supported in this build: loose EXEC files, unencrypted LIB/LIBU archives, and profile-validated encrypted LIBP/LIBU "
-                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile; "
-                "generic .dat/.bin candidates are tested against it only when the selected game folder is named Kaminoyu. "
+                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile and accepts a local Camellia/CFI profile in kotobridge-malie-profile.json. "
                 "Other game-specific or opaque containers remain unsupported.\n\n"
                 + (
                     "Kaminoyu profile scan:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"
