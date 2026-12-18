@@ -49,7 +49,7 @@ AdvHD, ArcGameEngine, Artemis, Buriko General Interpreter/Ethornell, CatSystem2,
 5. Keep the original installation untouched. Build a separate translated copy for testing.
 6. Make distributable patches delta-only: each engine adapter writes only modified script/data files to staging, KotoBridge hashes those candidates against their originals, omits unchanged files, and excludes executable/launcher extensions. This avoids copying or hashing large unrelated assets.
 7. Keep \`.kbpatch\` as a translation-data interchange format. It contains strings and source identifiers only, not executable patch scripts or game data.
-8. Prefer local models and official provider APIs. Unofficial free endpoints are not guaranteed or unlimited.
+8. Use the official DeepL API or the optional offline Argos library. KotoBridge does not bundle or start a background model server.
 9. Keep API keys on the user's machine. Never embed a shared key in the app or repository.
 10. Release builds must bundle the native engine host self-contained; end users must not install .NET or a separate engine parser.
 
