@@ -25,16 +25,15 @@ class Project:
         self.style_notes = style_notes
 
     @classmethod
-    def scan(cls, folder: Path) -> "Project":
+    def scan(cls, folder: Path, engine_id: str | None = None) -> "Project":
         root = folder.expanduser().resolve()
         if not root.is_dir():
             raise ValueError("Select a valid game folder.")
-        adapter = detect_engine(root)
+        adapter = detect_engine(root, engine_id)
         if adapter is None:
             raise ValueError(
-                "No supported visual-novel/game format was detected. Supported native layouts include "
-                "RPG Maker MV/MZ, Ren'Py source, loose KAG/Tyrano scripts, and Malie System detection (Malie extraction is not enabled yet). Additional engines can use "
-                "the optional VNTextPatch-net8 backend. You can also import CSV/JSON string tables."
+                "No built-in visual-novel engine or script format was detected. You can still import CSV/JSON string tables. "
+                "For ambiguous formats such as .txt or .bin, choose the matching engine explicitly."
             )
         entries = adapter.extract(root)
         return cls(root, adapter.engine_id, adapter.display_name, entries)
@@ -303,7 +302,7 @@ class Project:
         return matched, unmatched
 
     def _get_game_adapter(self):
-        adapter = detect_engine(self.game_folder)
+        adapter = detect_engine(self.game_folder, self.engine_id)
         if adapter is None or adapter.engine_id != self.engine_id:
             raise ValueError("The original game folder changed or the engine can no longer be detected with the same backend.")
         return adapter
