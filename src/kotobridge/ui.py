@@ -719,7 +719,7 @@ class MainWindow(QMainWindow):
             summary.setText(
                 f"Scanned {report.files_scanned:,} files · "
                 f"{len(report.candidates):,} archive candidates · "
-                f"{report.source_module_count:,} GARbro archive source modules indexed"
+                f"{report.source_module_count:,} GARbro ArcFormats source modules indexed"
                 + (" · file limit reached" if report.limit_reached else "")
             )
             table.setRowCount(len(report.candidates))
