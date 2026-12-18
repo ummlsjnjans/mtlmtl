@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5 — RuneTranslate-inspired workspace and provider cleanup
+
+- Rebuilt the project landing page and editor workspace around a project library, compact translation toolbar, slim progress strip, file tree, status filters, and editable translation table.
+- Added a compact Malie diagnostics dialog with expandable resource inventory and a copy-report action.
+- Removed the Ollama connector, localhost model-server calls, model settings, and provider-specific tests. The app now offers DeepL API and optional offline Argos Translate only.
+- Kept Malie detection and extraction status separate: unsupported or encrypted archives are not reported as extracted.
+
+
 ## 0.3.4 — editor workspace redesign and Malie resource diagnostics
 
 - Reworked the desktop editor into a clean, light workspace with a compact action toolbar, file tree, status filters, speaker/source/translation columns, search and progress strip, using RuneTranslate's high-level editor layout as a reference while retaining KotoBridge's own implementation.
@@ -61,7 +69,7 @@
 - Added JSON/CSV import, translation-only `.kbpatch` interchange, and installable translation-only ZIP patch generation.
 - Added patch application with source-hash preflight, payload integrity checks, backup creation, traversal/symlink/executable rejection, and rollback attempts.
 - Changed patch building to stage only engine-written changed files instead of copying or scanning unchanged game assets.
-- Added Ollama JSON batch translation, placeholder-preservation validation, local SQLite translation memory, glossary, and project style notes.
+- Added structured JSON batch translation, placeholder-preservation validation, local SQLite translation memory, glossary, and project style notes.
 - Added DeepL legacy Free and API Developer allowance checks.
 
 Development status: the .NET EngineCore build has passed on a Windows runner. The newest test run is checking the updated Python engine-aware project path and native host integration.
