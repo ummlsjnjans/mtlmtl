@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import shutil
+import os
 import struct
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
@@ -48,10 +49,14 @@ class MalieArchive:
         self.path = path.expanduser().resolve()
         self.root = root
         self.format = root.format
-        self._files = {
-            entry.internal_path.casefold(): entry
-            for entry in self._walk_files(root)
-        }
+        self._files: dict[str, _ArchiveEntry] = {}
+        for entry in self._walk_files(root):
+            key = entry.internal_path.casefold()
+            if key in self._files:
+                raise MalieArchiveError(
+                    f"Duplicate Malie archive entry path (case-insensitive): {entry.internal_path!r}."
+                )
+            self._files[key] = entry
 
     @classmethod
     def open(cls, path: Path) -> "MalieArchive":
@@ -246,10 +251,13 @@ class MalieArchive:
             return self._read_at(stream, entry.data_offset, entry.size, internal_path)
 
     def write_rebuilt(self, output: Path, replacements: dict[str, bytes]) -> None:
-        """Rebuild a plain LIB/LIBU archive, replacing only supplied entry paths."""
+        """Rebuild a plain LIB/LIBU archive to a new, validated file."""
         target = output.expanduser().resolve()
         if target == self.path:
             raise MalieArchiveError("Malie archive rebuilding never overwrites the source archive.")
+        if target.exists():
+            raise FileExistsError(f"Malie archive output already exists: {target}")
+
         normalized: dict[str, bytes] = {}
         for name, data in replacements.items():
             key = name.casefold()
@@ -262,15 +270,55 @@ class MalieArchive:
             raise MalieArchiveError("No Malie archive entries were selected for replacement.")
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".kotobridge.tmp")
+        temporary_path: Path | None = None
         try:
-            with self.path.open("rb") as source, temporary.open("w+b") as destination:
-                self._write_directory(source, destination, self.root, normalized)
-                destination.flush()
-            temporary.replace(target)
+            with self.path.open("rb") as source:
+                with tempfile.NamedTemporaryFile(
+                    mode="w+b",
+                    prefix=f".{target.name}.kotobridge-",
+                    suffix=".tmp",
+                    dir=target.parent,
+                    delete=False,
+                ) as destination:
+                    temporary_path = Path(destination.name)
+                    self._write_directory(source, destination, self.root, normalized)
+                    destination.flush()
+                    os.fsync(destination.fileno())
+
+            # Parse the staged archive from disk and verify every replaced
+            # entry before it can be exposed to the patch builder.
+            rebuilt = MalieArchive.open(temporary_path)
+            if rebuilt.format != self.format:
+                raise MalieArchiveError("The rebuilt Malie archive changed container format.")
+            if set(rebuilt._files) != set(self._files):
+                raise MalieArchiveError("The rebuilt Malie archive entry list changed unexpectedly.")
+            for key, expected in normalized.items():
+                actual = rebuilt.read_entry(key)
+                if actual != expected:
+                    raise MalieArchiveError(
+                        f"The rebuilt Malie archive did not preserve replacement bytes for {key!r}."
+                    )
+
+            # Reserve the final path exclusively, so an existing file is
+            # never silently overwritten by a concurrent process.
+            try:
+                with target.open("xb"):
+                    pass
+            except FileExistsError:
+                raise FileExistsError(f"Malie archive output already exists: {target}") from None
+
+            try:
+                os.replace(temporary_path, target)
+                temporary_path = None
+            except Exception:
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
         finally:
-            if temporary.exists():
-                temporary.unlink()
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     @staticmethod
     def _copy_source_range(source: BinaryIO, destination: BinaryIO, start: int, length: int) -> None:
