@@ -2,33 +2,54 @@ from pathlib import Path
 
 from kotobridge.engines.kag import KagAdapter
 from kotobridge.engines.malie import MalieAdapter
+from kotobridge.engines.native_engine import (
+    AmbiguousEngineError,
+    find_native_engine_candidates,
+    get_native_engine,
+)
 from kotobridge.engines.renpy import RenPyAdapter
 from kotobridge.engines.rpgmaker import RpgMakerAdapter
 from kotobridge.engines.tyrano import TyranoAdapter
-from kotobridge.engines.vntextpatch import VnTextPatchAdapter, find_vntextpatch_command
 
 
-def detect_engine(root: Path):
-    # Native adapters are preferred where KotoBridge can safely parse and write
-    # the project itself. If VNTextPatch is installed, it is preferred for KAG
-    # scripts because it has broader engine-specific parsing support.
-    # Check executable metadata before extension-based adapters: Malie games
-    # often have generic .dat/.bin resources and no distinctive script suffix.
+_LEGACY_ADAPTERS = (
+    MalieAdapter,
+    RpgMakerAdapter,
+    RenPyAdapter,
+    TyranoAdapter,
+    KagAdapter,
+)
+
+
+def detect_engine(root: Path, engine_id: str | None = None):
+    root = root.expanduser().resolve()
+
+    if engine_id:
+        try:
+            return get_native_engine(root, engine_id)
+        except ValueError:
+            pass
+        for adapter_type in _LEGACY_ADAPTERS:
+            adapter = adapter_type()
+            if adapter.engine_id == engine_id and adapter_type.detect(root):
+                return adapter
+        return None
+
+    # Malie is identified from executable metadata rather than extension hints.
     if MalieAdapter.detect(root):
         return MalieAdapter()
 
+    # Prefer engines with distinctive project layouts over loose script suffixes.
     for adapter_type in (RpgMakerAdapter, RenPyAdapter, TyranoAdapter):
         if adapter_type.detect(root):
             return adapter_type()
 
-    if VnTextPatchAdapter.detect(root) and find_vntextpatch_command():
-        return VnTextPatchAdapter()
+    candidates = find_native_engine_candidates(root)
+    if len(candidates) > 1:
+        raise AmbiguousEngineError(candidates)
+    if len(candidates) == 1:
+        return get_native_engine(root, candidates[0].engine_id)
 
     if KagAdapter.detect(root):
         return KagAdapter()
-
-    # Return this adapter even if its CLI is missing, so the UI can explain the
-    # optional dependency rather than silently saying the engine is unknown.
-    if VnTextPatchAdapter.detect(root):
-        return VnTextPatchAdapter()
     return None
