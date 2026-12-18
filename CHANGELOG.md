@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.11 — Malie raw EXEC identification fallback
+
+- Added a bounded fallback that tests small opaque `.dat`, `.bin`, and `.exec` candidates as loose Malie EXEC resources when no named EXEC or readable archive is found.
+- Candidates are passed to the built-in VM parser only under strict per-file, combined-size, and file-count limits; acceptance requires a successful parser round trip and translatable rows.
+- Large data archives remain inventory-only. The diagnostic now reports which small candidates were accepted, rejected, or skipped without modifying source files.
+- Added tests for raw EXEC discovery, source-file immutability, and oversized-candidate skipping.
+
+
 ## 0.3.10 — Malie CFI profiles and GARbro archive coverage
 
 - Added the Malie CFI block transform natively, including the inverse operation needed for encrypted archive patch rebuilding.
