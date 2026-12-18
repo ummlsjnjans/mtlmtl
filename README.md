@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.4. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.5. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -14,7 +14,7 @@ KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 - Extracts dialogue, narration, choices, character names, and selected UI strings into a searchable translation table.
 - Preserves source paths, stable entry identifiers, speaker context, placeholders, markup, and engine-specific serialization.
 - Translates in batches with nearby dialogue context, glossary/style notes, and local SQLite translation memory.
-- Supports local Ollama, optional offline Argos Translate, and guarded official DeepL free allowances.
+- Supports the official DeepL API and optional offline Argos Translate. KotoBridge does not bundle, launch, or connect to a local model server.
 - Saves projects locally and exports a separate translated copy for testing.
 - Builds installable ZIP patches from only the changed script/data files. Unchanged images, music, voice, movies, and other game assets are not staged or packaged.
 - Verifies original-game hashes before applying a patch, creates backups, rejects unsafe paths and executable payloads, and attempts rollback if installation fails.
