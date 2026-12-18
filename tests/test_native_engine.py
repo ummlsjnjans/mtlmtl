@@ -49,6 +49,19 @@ def test_asks_for_explicit_format_when_txt_is_ambiguous(tmp_path: Path):
         raise AmbiguousEngineError(candidates)
 
 
+def test_generic_bin_requires_an_explicit_engine_choice(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "resource.bin").write_bytes(b"generic binary data")
+
+    candidates = find_native_engine_candidates(tmp_path)
+
+    assert [item.engine_id for item in candidates] == ["arc-game-engine"]
+    assert candidates[0].ambiguous is True
+    with pytest.raises(AmbiguousEngineError):
+        raise AmbiguousEngineError(candidates)
+
+
 def test_tjs_uses_signature_dispatch_without_asking_for_an_extra_engine_choice(tmp_path: Path):
     script_dir = tmp_path / "data" / "scenario"
     script_dir.mkdir(parents=True)
