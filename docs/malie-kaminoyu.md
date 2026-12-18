@@ -13,50 +13,45 @@ The surrounding folder shown in File Explorer is named `Kaminoyu`, suggesting *K
 
 ## Native KotoBridge implementation
 
-KotoBridge now includes a native Malie VM parser/rebuilder ported from the MIT-licensed [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor). The integrated source lives at `native/KotoBridge.EngineCore/Malie/MseLib/`; its MIT notice is preserved beside the source. It is compiled into KotoBridge's existing EngineCore and called by the internal EngineHost. Users do not install or launch another Malie tool.
+KotoBridge includes a native Malie VM parser/rebuilder ported from the MIT-licensed [Gertram/MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor). The integrated source lives at `native/KotoBridge.EngineCore/Malie/MseLib/`; its MIT notice is preserved beside the source. It is compiled into KotoBridge's existing EngineCore and called by the internal EngineHost. Users do not install or launch another Malie tool.
 
-The first adapter stage supports **loose EXEC files** found at common game paths such as `data/system/exec.dat` and `data/exec.dat`. It extracts:
-- dialogue/narration lines, with chapter and speaker context where the parser can identify them;
-- character names;
-- choice strings.
+The adapter currently extracts EXEC scripts from:
+- loose resources such as `data/system/exec.dat` and `data/exec.dat`;
+- nested EXEC entries inside unencrypted `LIB` archives;
+- nested EXEC entries inside Unicode-name `LIBU` archives.
 
-Control labels and chapter metadata are not offered as translation rows. Each entry records a stable file/kind/index locator. The normal KotoBridge editor, translation providers, glossary, placeholder protection, project save, and delta patch builder are used.
+It extracts dialogue/narration, chapter and speaker context where available, character names, and choice strings. VM labels/control metadata are skipped. Each translation row gets a stable resource/archive-entry/kind/index locator. The regular KotoBridge translation editor, providers, glossary, placeholder protection, project storage and patch builder are used.
+
+### Archive handling
+
+The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. It checks archive size, entry count, depth, names, offsets, sizes and path safety. The writer rebuilds only the containing archive when an EXEC inside it changes, recalculates entry offsets and sizes, and preserves the original ordering and unindexed gap/padding bytes while copying unchanged resource payloads. It writes to a separate staging file.
+
+**Encrypted `LIBP` is not supported yet.** The adapter detects LIBP and stops extraction rather than attempting a guessed key or silently omitting scripts. Public references identify multiple Camellia/CFI schemes and per-game profiles. A profile name or key-list hit is not enough to enable a writer; the exact game archive must decrypt, list, extract, rebuild and pass byte/asset verification first.
 
 ### Safety gates
 
-1. The host parses the source EXEC and saves it without edits. Extraction is refused unless the bytes match exactly.
-2. Reinsertion verifies every row's source text, row kind, index, and name/choice role against the current original.
-3. The rebuilt EXEC is parsed again and must save back to the exact rebuilt bytes before it can be staged.
-4. The adapter stages only the EXEC files containing changed rows. The original game is not modified during extraction or patch creation.
-5. The existing KotoBridge patch builder checks that only changed regular files are packaged; its installer verifies original hashes and creates backups.
+1. The host parses a source EXEC and saves it without edits. Extraction is refused unless the bytes match exactly.
+2. Reinsertion verifies every row's source text, row kind, index, and name/choice role against the current EXEC.
+3. The rebuilt EXEC is parsed again and must save back to the exact rebuilt bytes before staging.
+4. The archive reader validates the container tree; the writer stages a new archive and copies unchanged entries and padding.
+5. The original game folder is not modified during extraction or patch creation. KotoBridge's patch builder packages only the changed loose EXEC or containing archive, and the installer checks the original hash and backs it up.
 
-This is a parser/format compatibility gate, not proof that a particular game's executable will load a translated result. The user's exact game edition still needs an in-game test.
-
-## Current archive boundary
-
-Malie games may store scripts inside archives:
-- plain `LIB` archives;
-- Unicode-name `LIBU` archives;
-- encrypted `LIBP` archives.
-
-KotoBridge's current Malie adapter does **not** unpack or rebuild these containers yet. Encrypted LIBP uses game-specific Camellia/CFI key schemes and data profiles; no scheme is guessed. If no loose EXEC is found, KotoBridge inventories candidate archives and reports that archive support is not enabled, rather than silently generating an incomplete patch.
-
-The screenshot also showed a 338 MB `MED-120201(B12-09).bin` and matching `.cue`; this appears to be disc-image media and is not treated as a Malie script archive.
+These checks verify parser consistency; they do not prove that a specific game edition accepts a translated result. The exact user's game still needs a real archive round-trip and in-game test.
 
 ## Research references
 
-- [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor): MIT-licensed Malie VM parser/rebuilder. Its upstream tests include byte-identical save checks on its own test EXEC sample. KotoBridge preserves the upstream license and notice.
-- [morkt/GARbro Malie archive parser](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records, and archive encryption scheme structure. KotoBridge has not integrated this archive code yet.
+- [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor): MIT-licensed Malie VM parser/rebuilder. Its upstream tests include byte-identical save checks on its own test EXEC sample. KotoBridge preserves its license and notice.
+- [morkt/GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records and encryption schemes. KotoBridge's plain LIB/LIBU reader/writer is a separate KotoBridge implementation based on the documented layout; it does not bundle GARbro.
 - [sechsKatze/Malie-EXEC-Binary-Text-Tool](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool): MIT reference for fixed-size UTF-16LE EXEC string slots. It is not used as KotoBridge's writer because its in-place length limit is unsuitable for general English localization.
-- [raavqs/malie-tool](https://github.com/raavqs/malie-tool): a separate release binary advertises LIB/LIBP/LIBU handling. KotoBridge does not bundle or invoke it.
+- [raavqs/malie-tool](https://github.com/raavqs/malie-tool): separate release binary that advertises LIB/LIBP/LIBU handling. KotoBridge does not bundle or invoke it.
 
 ## What is still needed for this exact game
 
-The game's actual `data` directory, loose EXEC, and archive files were not included with the earlier executable/screenshot. The exact edition and storage layout therefore remain unverified. To finish *Kami no Yu* support, KotoBridge needs a copy of the game's own relevant data resources so we can:
-1. determine whether EXEC is loose or inside a LIB/LIBU/LIBP archive;
-2. validate the VM parser against the exact EXEC version;
-3. identify the matching LIBP encryption scheme if the script is packed;
-4. run an extraction → no-change rebuild → one-string translation → rebuild test;
+The actual `data` directory and archives for the earlier *Kaminoyu* screenshot were not included with the executable. The exact edition and storage layout therefore remain unverified. To finish this title specifically, KotoBridge needs the game's relevant resource files so we can:
+1. identify its loose and archived EXEC resources and determine whether any LIBP archives contain scripts;
+2. test unencrypted LIB/LIBU extraction and a no-change archive rebuild against the exact edition;
+3. identify and verify a matching LIBP encryption profile if required;
+4. run an extraction → one-string translation → EXEC rebuild → archive rebuild test;
 5. verify the translated game in a copied game folder.
 
 Do not replace any original archive or executable during investigation.
