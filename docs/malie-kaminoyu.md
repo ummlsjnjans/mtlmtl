@@ -31,11 +31,11 @@ It extracts dialogue/narration, chapter and speaker context where available, cha
 
 The Python-native archive reader understands the plain LIB index (0x30-byte records) and LIBU index (0x50-byte Unicode-name records), including nested directory entries. The encrypted LIBP reader decrypts only the header, directory index and offset table. The encrypted LIBU reader follows the recursive Unicode-name directory tree and decrypts only directory indexes and requested payloads. Both validate archive size, entry count, nesting depth, names, duplicate paths, offsets, payload bounds and path safety.
 
-The Kaminoyu profile uses Camellia with 4096-byte payload alignment. Its game entry is the public `Kaminoyu` record in [MalieDatPacker](https://github.com/Gertram/MalieDatPacker), which identifies the cipher and 52-word expanded key; the values are included as profile data, not as copied implementation code. The block transform is an independent implementation based on the MIT-licensed GARbro format reference; its four lookup tables are checked against fixed reference values to avoid paired encrypt/decrypt mistakes. Notices are in [CAMELLIA-NOTICE.md](../licenses/CAMELLIA-NOTICE.md).
+The built-in Kaminoyu profile uses Camellia with 4096-byte payload alignment. The archive readers also support the separate CFI block transform when exact title-specific key and rotation-key values are supplied. Its game entry is the public `Kaminoyu` record in [MalieDatPacker](https://github.com/Gertram/MalieDatPacker), which identifies the cipher and 52-word expanded key; the values are included as profile data, not as copied implementation code. The block transform is an independent implementation based on the MIT-licensed GARbro format reference; its four lookup tables are checked against fixed reference values to avoid paired encrypt/decrypt mistakes. Notices are in [CAMELLIA-NOTICE.md](../licenses/CAMELLIA-NOTICE.md).
 
 For plain LIB/LIBU, the writer rebuilds the containing archive while preserving original payload ordering and unchanged gaps/padding. For encrypted LIBP, it updates the encrypted index/offset metadata and appends only changed EXEC payloads at 1-KiB-aligned offsets. For encrypted LIBU, it updates only affected Unicode directory index blocks and appends changed EXEC payloads at 16-byte cipher boundaries. Existing encrypted payload ciphertext is copied byte-for-byte, avoiding a full decrypt/re-encrypt pass over huge voice and image assets. Both output types are built in new temporary files, reopened and validated, and never overwrite the source archive.
 
-**Profile boundary:** the Kaminoyu profile is used only when the selected game folder is named `Kaminoyu`. Generic `.dat`/ `.bin` files are accepted as encrypted LIBP or LIBU only when the decrypted signature and full directory structure validate. A header that decrypts to LIBP but has a malformed index stops extraction; unrecognized files are left untouched. Other games, other encryption profiles and opaque formats remain unsupported.
+**Profile boundary:** the built-in Kaminoyu profile is used when the selected game folder is named `Kaminoyu`; a local `kotobridge-malie-profile.json` can provide a custom Camellia or CFI profile for another title. Generic `.dat`/`.bin`/`.libu` files are accepted as encrypted LIBP or LIBU only when the decrypted signature and full directory structure validate. Plain LIB `.sdp` files are inventoried as well. A header that decrypts to LIBP but has a malformed index stops extraction; unrecognized files are left untouched. Other games, other encryption profiles and opaque formats remain unsupported.
 
 ### Safety gates
 
@@ -64,3 +64,21 @@ The actual `data` directory and archives for the earlier *Kaminoyu* game were no
 4. test a translated copy in-game.
 
 Do not replace any original archive or executable during investigation.
+
+
+### Custom CFI profile
+
+GARbro exposes CFI and Camellia as separate Malie encryption schemes. KotoBridge now implements CFI decryption and its inverse encryption, but CFI key values are game-specific. To use a verified title profile, place this file next to the game's executable:
+
+```json
+{
+  "name": "Game title",
+  "algorithm": "cfi",
+  "alignment": 4096,
+  "key": "<64 hexadecimal characters>",
+  "rotate_key": [305419896, 2596069104, 253635900, 1264216440]
+}
+```
+
+The values above are placeholders, not a working profile. Do not guess key values. KotoBridge validates the schema and only accepts an archive after its decrypted index and payload ranges pass structural checks. Keep local profile files out of source-control commits and translation patches.
+
