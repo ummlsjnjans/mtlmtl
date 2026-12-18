@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.9 — Projects home screen and KiriKiri XP3 support
+
+- Reworked the Projects home screen to match the supplied clean layout, with New project, Import patch, Queue, Settings and About actions.
+- Added a native New Project dialog with game-folder browsing, project naming, source/target language selection and engine scan feedback.
+- Saved project names and language preferences in the existing project file schema, with backward-compatible defaults for older project files.
+- Added a saved-project translation queue showing pending line counts and allowing a selected project to open and start translation.
+- Added a KiriKiri/KAG XP3 reader for standard archives with plain or zlib-compressed indexes and plain or zlib-compressed segments.
+- Added append-only XP3 rebuilding for changed KAG scripts; untouched entry payloads remain byte-for-byte intact and rebuilt archives are reopened and verified.
+- Encrypted entries, continuation-index chains, executable-embedded XP3 files and game-specific scrambling remain unsupported rather than being guessed.
+- Added tests for XP3 parsing, compressed content, unsafe paths, ciphertext refusal, append-only patching, KAG adapter routing and project metadata persistence.
+
 ## 0.3.8 — Encrypted Kaminoyu LIBU support
 
 - Added a profile-gated reader for Camellia-encrypted Malie LIBU archives, including nested Unicode-name directories and EXEC discovery.
