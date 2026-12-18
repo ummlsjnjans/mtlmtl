@@ -45,7 +45,7 @@ def detect_engine(root: Path, engine_id: str | None = None):
             return adapter_type()
 
     candidates = find_native_engine_candidates(root)
-    if len(candidates) > 1:
+    if len(candidates) > 1 or any(item.ambiguous for item in candidates):
         raise AmbiguousEngineError(candidates)
     if len(candidates) == 1:
         return get_native_engine(root, candidates[0].engine_id)
