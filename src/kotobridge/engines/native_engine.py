@@ -34,6 +34,8 @@ ENGINE_DEFINITIONS: tuple[NativeEngineDefinition, ...] = (
     NativeEngineDefinition("cyberworks", "Cyberworks C,system", ".a0"),
     NativeEngineDefinition("kaguya", "KaGuYa", ".dat", "message.dat"),
     NativeEngineDefinition("kirikiri-ks", "KiriKiri KAG", ".ks"),
+    NativeEngineDefinition("kirikiri-ks-text", "KiriKiri KAG text scripts", ".txt", ambiguous=True),
+    NativeEngineDefinition("artemis-text-txt", "Artemis text scripts (.txt)", ".txt", ambiguous=True),
     NativeEngineDefinition("kirikiri-tjs", "KiriKiri TJS", ".tjs", ambiguous=True),
     NativeEngineDefinition("kirikiri-tjs-compiled", "KiriKiri compiled TJS", ".tjs", ambiguous=True),
     NativeEngineDefinition("majiro", "Majiro", ".mjo"),
@@ -125,9 +127,7 @@ def find_native_engine_candidates(folder: Path) -> list[NativeEngineDefinition]:
             mes_found = True
 
     if txt_found:
-        found.update(("reallive", "tmrhiro-text", "whale"))
-        # Upstream's KiriKiri text mode uses the KAG parser selected explicitly.
-        found.add("kirikiri-ks-text")
+        found.update(("reallive", "tmrhiro-text", "whale", "kirikiri-ks-text", "artemis-text-txt"))
 
     if xp3_found:
         found.discard("kirikiri-ks")
@@ -369,10 +369,13 @@ class NativeEngineAdapter(EngineAdapter):
             if changed_rows == 0:
                 raise ValueError("There are no translated entries for this built-in engine.")
 
-            _run_host(["insert", str(root), str(scripts_dir), str(output), self.engine_id])
-            changed_files = report_files = _run_host(["catalog"])  # validates runtime/catalog before returning
-            del changed_files, report_files
-            return self._list_staged_files(output)
+            insert_report = _run_host(["insert", str(root), str(scripts_dir), str(output), self.engine_id])
+            reported_files = insert_report.get("files") or []
+            staged_files = self._list_staged_files(output)
+            if reported_files:
+                reported_set = {PurePosixPath(str(name)).as_posix() for name in reported_files}
+                staged_files = [name for name in staged_files if name in reported_set]
+            return staged_files
 
     @staticmethod
     def _list_staged_files(output: Path) -> list[str]:
