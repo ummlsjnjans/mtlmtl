@@ -61,6 +61,11 @@ jobs:
       - name: Restore and build GARbro archive readers
         shell: pwsh
         run: |
+          # GARbro's legacy projects import this file even when packages.config has
+          # already been restored by NuGet.exe. Supply an empty shim rather than
+          # requiring the obsolete NuGet.targets bootstrap.
+          New-Item -ItemType Directory -Force external/GARbro/.nuget | Out-Null
+          Set-Content -Path external/GARbro/.nuget/NuGet.targets -Value '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" />' -Encoding utf8NoBOM
           nuget restore external/GARbro/GARbro.sln -PackagesDirectory external/GARbro/packages -NonInteractive -Verbosity quiet
           msbuild external/GARbro/ArcFormats/ArcFormats.csproj /m /p:Configuration=Release /p:TargetFrameworkVersion=v4.8 /p:PreBuildEvent= /verbosity:minimal
       - name: Build KotoBridge GARbro host
