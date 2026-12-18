@@ -223,7 +223,7 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
 
     def add_archive_candidate(item: Path) -> None:
         if item.is_file() and not item.is_symlink() and item.suffix.casefold() in {
-            ".dat", ".lib", ".libp", ".libu"
+            ".dat", ".lib", ".libp", ".libu", ".bin", ".pak", ".arc", ".pac", ".pck"
         }:
             resolved = item.resolve()
             if resolved not in seen:
