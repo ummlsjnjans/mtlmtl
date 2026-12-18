@@ -1,0 +1,41 @@
+name: Build KotoBridge
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project and build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest pyinstaller
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Build Windows executable
+        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --collect-all PySide6 --collect-all keyring -m kotobridge
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path dist/KotoBridge/* -DestinationPath KotoBridge-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KotoBridge-windows-x64
+          path: KotoBridge-windows-x64.zip
+          if-no-files-found: error
