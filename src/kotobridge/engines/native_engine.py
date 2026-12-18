@@ -308,6 +308,14 @@ class NativeEngineAdapter(EngineAdapter):
                                     "Character name",
                                 ))
 
+                    caption = row.get("caption")
+                    if isinstance(caption, str) and caption.strip():
+                        entries.append(TranslationEntry.build(
+                            caption, source_file,
+                            ["native-jsonl", rel, row_index, "caption"],
+                            "Game configuration caption",
+                        ))
+
                     message = row.get("message")
                     if isinstance(message, str) and message.strip():
                         context = "Dialogue"
