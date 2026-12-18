@@ -21,3 +21,23 @@ def encrypt_malie_block(block: bytes | bytearray, offset: int, profile: MaliePro
     if isinstance(profile, MalieCfiProfile):
         return encrypt_cfi(block, offset, profile)
     raise TypeError(f"Unsupported Malie cipher profile type: {type(profile).__name__}")
+
+
+def validate_malie_profile(profile: MalieProfile) -> None:
+    if isinstance(profile, MalieCamelliaProfile):
+        if len(profile.key) != 52 or any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 0xFFFFFFFF
+            for value in profile.key
+        ):
+            raise ValueError("The selected Malie Camellia profile has an invalid expanded key.")
+        return
+    if isinstance(profile, MalieCfiProfile):
+        if len(profile.key) != 32:
+            raise ValueError("The selected Malie CFI profile must contain a 32-byte key.")
+        if len(profile.rotate_key) != 4 or any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 0xFFFFFFFF
+            for value in profile.rotate_key
+        ):
+            raise ValueError("The selected Malie CFI profile must contain four unsigned 32-bit rotation-key values.")
+        return
+    raise ValueError(f"Unsupported Malie cipher profile type: {type(profile).__name__}")
