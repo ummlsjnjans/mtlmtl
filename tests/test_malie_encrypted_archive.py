@@ -118,6 +118,30 @@ def test_kamino_camellia_block_cipher_round_trips_at_different_offsets():
         assert decrypt_block(encrypted, offset, KAMINOYU_PROFILE) == block
 
 
+def test_libp_empty_root_marker_fingerprint_matches_standard_archive(tmp_path: Path):
+    path = tmp_path / "data1.dat"
+    path.write_bytes(build_encrypted_libp([
+        ("exec.dat", b"script"),
+        ("voice.dat", b"audio"),
+    ]))
+
+    result = MalieAdapter._probe_libp_empty_root_marker(path, KAMINOYU_PROFILE)
+
+    assert result == "MATCH: decrypts to the expected 16 zero bytes"
+
+
+def test_libp_empty_root_marker_fingerprint_rejects_wrong_profile(tmp_path: Path):
+    path = tmp_path / "data1.dat"
+    path.write_bytes(build_encrypted_libp([("exec.dat", b"script")]))
+    wrong_key = (KAMINOYU_PROFILE.key[0] ^ 0x01020304,) + KAMINOYU_PROFILE.key[1:]
+    wrong_profile = replace(KAMINOYU_PROFILE, key=wrong_key)
+
+    result = MalieAdapter._probe_libp_empty_root_marker(path, wrong_profile)
+
+    assert result.startswith("NO MATCH:")
+    assert "decrypted marker is" in result
+
+
 def test_encrypted_libp_reads_index_offsets_and_exec_entries(tmp_path: Path):
     expected_exec = b"EXEC script resource test"
     expected_voice = b"unchanged voice/resource data"
