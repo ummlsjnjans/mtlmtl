@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 — Native Malie VM EXEC support (initial)
+
+- Integrated the MIT-licensed MalieScriptEditor MSELib parser/rebuilder into KotoBridge EngineCore, preserving its license and attribution.
+- Added the internal EngineHost Malie JSONL extraction/reinsertion protocol; no separate Malie application or runtime is required.
+- Added extraction for loose EXEC dialogue, chapter/speaker context, character names and choices.
+- Added source-row, role and index validation, protected-token checks, bounded parser inputs, and byte-identical no-change round-trip gates before extraction and after rebuilding.
+- Added a Malie adapter that stages only the changed loose EXEC resources for translated-copy and installable delta ZIP export.
+- Packed LIB/LIBU/LIBP archive handling remains a separate task. LIBP encryption profiles are game-specific and are not guessed.
+- Added adapter tests for extraction mapping, delta staging, placeholder protection, archive-only refusal, and path safety.
+
+## 0.3.0 — Standalone native engine core
+
 ## 0.3.0 — Standalone native engine core
 
 - Integrated 123 selected C# engine-core source files from VNTextPatch-net8 into `native/KotoBridge.EngineCore`, preserving the upstream MIT notice and attribution.
