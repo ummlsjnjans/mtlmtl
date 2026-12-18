@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "native/**"
       - "tests/**"
       - "pyproject.toml"
       - "requirements.txt"
@@ -23,15 +24,25 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install project and build tools
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install Python app and build tools
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e . pytest pyinstaller
-      - name: Run tests
+      - name: Build bundled native engine runtime
+        run: dotnet publish native/KotoBridge.EngineHost/KotoBridge.EngineHost.csproj --configuration Release --runtime win-x64 --self-contained true --output build/native
+      - name: Run Python tests
         run: python -m pytest -q
-      - name: Build Windows executable
+      - name: Build KotoBridge desktop app
         run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all PySide6 --collect-all keyring src/kotobridge/__main__.py
-      - name: Package
+      - name: Bundle native engine runtime inside the app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/KotoBridge/native | Out-Null
+          Copy-Item -Path build/native/* -Destination dist/KotoBridge/native -Recurse -Force
+      - name: Package standalone Windows app
         shell: pwsh
         run: Compress-Archive -Path dist/KotoBridge/* -DestinationPath KotoBridge-windows-x64.zip
       - uses: actions/upload-artifact@v4
