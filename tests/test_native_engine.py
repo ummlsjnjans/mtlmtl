@@ -165,6 +165,28 @@ def test_native_engine_patch_reinserts_only_engine_output_without_modifying_orig
     assert image.read_bytes() == b"original-image"
 
 
+def test_native_engine_rejects_manual_translation_that_drops_placeholders(tmp_path: Path, monkeypatch):
+    game = tmp_path / "game"
+    game.mkdir()
+    adapter = get_native_engine(game, "advhd")
+
+    def fake_run(args, timeout=1800):
+        if args[0] == "extract":
+            scripts_dir = Path(args[2])
+            (scripts_dir / "chapter.jsonl").write_text(
+                '{"message":"こんにちは [player_name]"}\\n', encoding="utf-8"
+            )
+            return {"success": True, "files": ["chapter.jsonl"], "errors": []}
+        raise AssertionError("The inserter must not run when protected placeholders are missing.")
+
+    monkeypatch.setattr("kotobridge.engines.native_engine._run_host", fake_run)
+    entries = adapter.extract(game)
+    entries[0].target = "Hello"
+
+    with pytest.raises(ValueError, match="protected"):
+        adapter.export_patch_files(game, tmp_path / "staging", entries, "EN-US")
+
+
 def test_native_engine_rejects_stale_source_before_reinsertion(tmp_path: Path, monkeypatch):
     game = tmp_path / "game"
     game.mkdir()
