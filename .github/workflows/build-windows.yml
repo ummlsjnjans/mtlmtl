@@ -10,6 +10,7 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - "requirements.txt"
+      - "native/**"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -33,10 +34,15 @@ jobs:
           python -m pip install -e . pytest pyinstaller
       - name: Build bundled native engine runtime
         run: dotnet publish native/KotoBridge.EngineHost/KotoBridge.EngineHost.csproj --configuration Release --runtime win-x64 --self-contained true --output build/native
+      - name: Verify bundled native engine catalog
+        shell: pwsh
+        run: |
+          $report = & build/native/KotoBridge.EngineHost.exe catalog | ConvertFrom-Json
+          if (-not $report.success -or $report.engines.Count -lt 25) { throw "Native engine catalog validation failed." }
       - name: Run Python tests
         run: python -m pytest -q
       - name: Build KotoBridge desktop app
-        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all PySide6 --collect-all keyring src/kotobridge/__main__.py
+        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --collect-all keyring src/kotobridge/__main__.py
       - name: Bundle native engine runtime inside the app
         shell: pwsh
         run: |
