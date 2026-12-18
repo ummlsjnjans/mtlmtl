@@ -6,12 +6,12 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.14. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.15. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
 - Detects known game layouts and script formats, and asks you to choose when file extensions are ambiguous.
-- Includes a GARbro-derived, metadata-only Archive Inspector for identifying known archive signatures and reviewing ambiguous extension candidates.
+- Includes a GARbro-powered archive browser for opening supported archive formats, listing internal entries, filtering files, and extracting selected entries for KotoBridge's script parsers.
 - Extracts dialogue, narration, choices, character names, and selected UI strings into a searchable translation table.
 - Preserves source paths, stable entry identifiers, speaker context, placeholders, markup, and engine-specific serialization.
 - Translates in batches with nearby dialogue context, glossary/style notes, and local SQLite translation memory.
@@ -107,11 +107,15 @@ For another Malie title with a known GARbro scheme, put `kotobridge-malie-profil
 
 For Camellia, set `"algorithm": "camellia"` and provide `"key"` as 52 unsigned 32-bit expanded-key values. Candidate archives are accepted only after the decrypted LIBP/LIBU structure validates. Keep this local profile out of source-control commits and translation patches.
 
-## GARbro archive inspector
+## GARbro archive support
 
-KotoBridge includes an **Archive Inspector** for metadata-only archive recognition. Its bundled catalogue indexes 415 `Arc*` source modules listed by GARbro's `ArcFormats/ArcFormats.csproj`; this is a source-module inventory, not a claim that 415 archive readers are active or that GARbro itself is bundled. Exact signature candidates currently include KiriKiri XP3, Malie LIB/LIBU, Ren'Py RPA, YU-RIS YPF, Nitro+ NPA, AliceSoft AFAH, CatSystem CsPack, and BGI/Ethornell Pack/BURI. Extension-only hints are explicitly marked as candidates because extensions such as `.dat`, `.arc`, and `.pak` are ambiguous.
+KotoBridge now bundles an out-of-process GARbro archive host built from the pinned MIT-licensed upstream source. It loads GARbro's `GameRes` and `ArcFormats` reader catalogue, so archive detection and directory parsing come from GARbro rather than a small hand-maintained signature table. The in-app **Browse archive contents** view can open a supported archive, show its validated format and internal entries, filter entry names, select likely script files, and extract selected entries without unpacking the entire archive.
 
-The inspector reads file names, sizes, and at most 64 bytes from each regular file. It does **not** parse archive directories, decrypt, decompress, extract, preview, or modify archive contents. A signature match is a format hint, not validation that a complete archive can be opened. GARbro itself targets .NET Framework 4.6 and uses a separate legacy project/dependency layout; KotoBridge's current .NET 10 host does not yet bundle or invoke its archive runtime. Full archive readers must be integrated and tested individually before being advertised as extraction support. See [the GARbro integration note](docs/garbro-archive-inspector.md) and [the upstream notice](licenses/GARBRO-NOTICE.md).
+The folder **Inspect archive formats** view remains a lightweight metadata scanner. Double-click a candidate to open it with the real GARbro readers. The searchable source-module catalogue is an inventory of upstream code, not a count of active runtime readers.
+
+Extracted script files can be opened as a separate KotoBridge project when their script format is supported by an existing KotoBridge parser. Archive support and script-engine support are separate: GARbro supplies archive/resource readers; KotoBridge's own adapters parse dialogue and perform translation. This stage does not yet automatically route every archive-contained script into the editor or rebuild every translated archive.
+
+GARbro reports whether an archive format has a writer, but that is not a guarantee that a particular archive can be safely repacked. Read-only formats remain read-only, and formats marked writable still require round-trip testing before KotoBridge enables translated archive rebuilding. Encrypted formats may also require a title-specific scheme or credentials. The optional GARbro helper targets .NET Framework 4.8; Windows systems without that framework runtime need it installed. See [the GARbro runtime integration note](docs/garbro-runtime-integration.md), [the source inventory note](docs/garbro-archive-inspector.md), and [the upstream notice](licenses/GARBRO-RUNTIME-NOTICE.md).
 
 ## Translation providers
 
