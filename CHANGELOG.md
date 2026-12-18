@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7 — Kaminoyu Camellia profile fix
+
+- Fixed the Malie Camellia S-box generator to use 8-bit byte rotations, matching the published Malie lookup tables. The previous 32-bit rotations could pass paired round-trip tests while still failing to decrypt real game headers.
+- Added fixed-value regression checks against the reference S-box table entries, in addition to cipher round-trip and archive-structure tests.
+- Improved Malie diagnostics to show which candidate archives were tested against the Kaminoyu profile and whether each decrypted to a validated LIBP index.
+- Updated the error dialog so it no longer says all encrypted LIBP archives are unsupported.
+- The exact installed game's archive bytes still need to pass the new profile scan and an EXEC round-trip before in-game compatibility can be confirmed.
+
 ## 0.3.6 — RuneTranslate-style editor and Kaminoyu archive support
 
 - Reworked the editor around RuneTranslate's compact workspace structure: a slim navigation bar, compact translation/patch toolbar, progress strip, file tree with per-file completion bars, status filters, and source/translation table.
