@@ -190,3 +190,13 @@ def test_rejects_encrypted_archive_before_creating_partial_translation(tmp_path:
 
     with pytest.raises(ValueError, match="encrypted LIBP"):
         MalieAdapter().extract(root)
+
+
+def test_profile_fingerprint_diagnostic_scope_is_explicit():
+    # The user-facing report must distinguish a narrow marker miss from a
+    # definitive archive-format rejection and disclose skipped raw-EXEC tests.
+    from kotobridge.engines.malie import _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE
+
+    assert "does not prove the file is not Malie" in _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE
+    assert "was not tested by the VM parser" in _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE
+    assert "metadata-only" in _MALIE_PROFILE_DIAGNOSTIC_GUIDANCE
