@@ -176,6 +176,7 @@ def _host_executable() -> Path:
     candidates.append(Path(sys.executable).resolve().parent / "native" / "KotoBridge.EngineHost.exe")
     repository_root = Path(__file__).resolve().parents[3]
     candidates.extend((
+        repository_root / "build" / "native" / "KotoBridge.EngineHost.exe",
         repository_root / "native" / "KotoBridge.EngineHost" / "bin" / "Release" / "net10.0" / "win-x64" / "publish" / "KotoBridge.EngineHost.exe",
         repository_root / "native" / "KotoBridge.EngineHost" / "bin" / "Release" / "net10.0" / "KotoBridge.EngineHost.exe",
     ))
