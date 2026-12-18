@@ -218,11 +218,34 @@ class MalieAdapter(EngineAdapter):
         archived_execs = self._archives_with_exec(game_root, inspection.data_archives or [])
         resource_count = len(loose_execs) + sum(len(names) for _, _, names in archived_execs)
         if resource_count == 0:
-            archives = ", ".join((inspection.data_archives or [])[:12]) or "none detected"
+            archives = inspection.data_archives or []
+            candidates = getattr(inspection, "resource_candidates", None) or []
+            if not candidates:
+                candidates = list(archives)
+            candidate_details: list[str] = []
+            for relative in candidates[:18]:
+                try:
+                    candidate = _safe_game_file(game_root, relative)
+                    size = candidate.stat().st_size
+                    with candidate.open("rb") as stream:
+                        signature = stream.read(16)
+                    candidate_details.append(
+                        f"  - {relative} ({size:,} bytes; first 16 bytes: {signature.hex(' ') or 'empty'})"
+                    )
+                except OSError:
+                    candidate_details.append(f"  - {relative} (metadata unavailable)")
+            resource_report = "\n".join(candidate_details) if candidate_details else "  - No likely .dat/.bin/.lib/.pak resource candidates were inventoried."
             raise ValueError(
-                "KotoBridge identified Malie System, but no loose EXEC or EXEC entry in an unencrypted LIB/LIBU "
-                "archive was found. Encrypted LIBP archives are not yet supported. "
-                f"Archives inventoried: {archives}."
+                "Malie System was detected from the executable, but KotoBridge could not find a script resource it can currently read.\n\n"
+                f"Data directory: {'present' if inspection.has_data_directory else 'not found'}\n"
+                f"Loose EXEC-name candidates: {len(loose_execs)}\n"
+                f"Archive candidates: {len(archives)}\n\n"
+                "Supported in this build: loose EXEC files and EXEC entries in unencrypted LIB/LIBU archives. "
+                "Encrypted LIBP and game-specific/opaque containers are not supported yet.\n\n"
+                "Resource inventory (names, sizes and signatures only; files were not modified):\n"
+                f"{resource_report}\n\n"
+                "This means engine detection succeeded but the game's script container layout is not identified yet. "
+                "Do not rename or replace these files. The inventory above is the evidence needed to identify the correct archive format."
             )
 
         entries: list[TranslationEntry] = []
