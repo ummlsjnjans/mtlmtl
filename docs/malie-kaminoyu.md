@@ -50,7 +50,7 @@ These checks verify parser and container consistency; they do not prove that a s
 ## Research references
 
 - [Gertram/MalieScriptEditor](https://github.com/Gertram/MalieScriptEditor): MIT-licensed Malie VM parser/rebuilder. Its upstream tests include byte-identical save checks on its own test EXEC sample. KotoBridge preserves its license and notice.
-- [morkt/GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records and encryption schemes. KotoBridge's readers and writers are separate KotoBridge implementations based on the documented layout; it does not bundle GARbro.
+- [morkt/GARbro Malie archive readers](https://github.com/morkt/GARbro/tree/master/ArcFormats/Malie): MIT-licensed format reference for LIB, LIBU, LIBP, nested records and encryption schemes. KotoBridge's readers and writers are separate KotoBridge implementations based on the documented layout; it does not bundle GARbro. See [the GARbro Malie reference notice](../licenses/GARBRO-MALIE-REFERENCE-NOTICE.md) for attribution.
 - [Gertram/MalieDatPacker](https://github.com/Gertram/MalieDatPacker): public Kaminoyu Camellia profile data (game name, alignment and expanded key). No implementation code from this AGPL-3.0 project is included.
 - [sechsKatze/Malie-EXEC-Binary-Text-Tool](https://github.com/sechsKatze/Malie-EXEC-Binary-Text-Tool): MIT reference for fixed-size UTF-16LE EXEC string slots. It is not used as KotoBridge's writer because its in-place length limit is unsuitable for general English localization.
 - [raavqs/malie-tool](https://github.com/raavqs/malie-tool): separate release binary that advertises LIB/LIBP/LIBU handling. KotoBridge does not bundle or invoke it.
