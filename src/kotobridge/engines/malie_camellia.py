@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import os
 import struct
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
+
+from kotobridge.engines.malie_cfi import MalieCfiProfile
 
 
 _MASK32 = 0xFFFFFFFF
@@ -37,8 +40,71 @@ KAMINOYU_PROFILE = MalieCamelliaProfile(
 _PROFILES = {KAMINOYU_PROFILE.name.casefold(): KAMINOYU_PROFILE}
 
 
-def profile_for_game(root: Path) -> MalieCamelliaProfile | None:
-    return _PROFILES.get(root.expanduser().resolve().name.casefold())
+def _load_custom_profile(root: Path) -> MalieCamelliaProfile | MalieCfiProfile | None:
+    profile_path = root / "kotobridge-malie-profile.json"
+    if not profile_path.exists():
+        return None
+    if profile_path.is_symlink() or not profile_path.is_file():
+        raise ValueError("The custom Malie profile must be a regular, non-symlink JSON file.")
+    if profile_path.stat().st_size > 16 * 1024:
+        raise ValueError("The custom Malie profile exceeds the 16 KiB size limit.")
+    try:
+        data = json.loads(profile_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Could not read the custom Malie profile: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("The custom Malie profile must contain a JSON object.")
+
+    name = data.get("name")
+    algorithm = data.get("algorithm")
+    alignment = data.get("alignment")
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        raise ValueError("The custom Malie profile requires a name of 1–100 characters.")
+    if algorithm not in ("camellia", "cfi"):
+        raise ValueError("The custom Malie profile algorithm must be 'camellia' or 'cfi'.")
+    if (
+        isinstance(alignment, bool) or not isinstance(alignment, int)
+        or alignment < 1024 or alignment > 16 * 1024 * 1024
+        or alignment & (alignment - 1)
+    ):
+        raise ValueError("The custom Malie profile alignment must be a power of two from 1 KiB to 16 MiB.")
+
+    if algorithm == "camellia":
+        key = data.get("key")
+        if (
+            not isinstance(key, list) or len(key) != 52
+            or any(isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFF for value in key)
+        ):
+            raise ValueError("A Camellia profile requires 52 unsigned 32-bit expanded-key values.")
+        return MalieCamelliaProfile(name=name.strip(), alignment=alignment, key=tuple(key))
+
+    key_hex = data.get("key")
+    rotate_key = data.get("rotate_key")
+    if not isinstance(key_hex, str) or len(key_hex) != 64:
+        raise ValueError("A CFI profile requires a 64-character hexadecimal key (32 bytes).")
+    try:
+        key_bytes = bytes.fromhex(key_hex)
+    except ValueError as exc:
+        raise ValueError("The CFI profile key is not valid hexadecimal.") from exc
+    if len(key_bytes) != 32:
+        raise ValueError("A CFI profile key must be exactly 32 bytes.")
+    if (
+        not isinstance(rotate_key, list) or len(rotate_key) != 4
+        or any(isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFFFFFF for value in rotate_key)
+    ):
+        raise ValueError("A CFI profile requires four unsigned 32-bit rotation-key values.")
+    return MalieCfiProfile(
+        name=name.strip(), alignment=alignment,
+        key=key_bytes, rotate_key=tuple(rotate_key),
+    )
+
+
+def profile_for_game(root: Path) -> MalieCamelliaProfile | MalieCfiProfile | None:
+    resolved = root.expanduser().resolve()
+    custom = _load_custom_profile(resolved)
+    if custom is not None:
+        return custom
+    return _PROFILES.get(resolved.name.casefold())
 
 
 def _rol32(value: int, shift: int) -> int:

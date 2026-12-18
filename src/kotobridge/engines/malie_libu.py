@@ -15,7 +15,7 @@ from kotobridge.engines.malie_archive import (
     MalieArchive,
     MalieArchiveError,
 )
-from kotobridge.engines.malie_camellia import MalieCamelliaProfile, decrypt_block, encrypt_block
+from kotobridge.engines.malie_cipher import MalieProfile, decrypt_malie_block, encrypt_malie_block, validate_malie_profile
 
 
 @dataclass(slots=True)
@@ -51,7 +51,7 @@ class EncryptedMalieLibUArchive:
     def __init__(
         self,
         path: Path,
-        profile: MalieCamelliaProfile,
+        profile: MalieProfile,
         root: _EncryptedLibUDirectory,
         file_size: int,
     ):
@@ -78,7 +78,7 @@ class EncryptedMalieLibUArchive:
         file_size: int,
         offset: int,
         length: int,
-        profile: MalieCamelliaProfile,
+        profile: MalieProfile,
         label: str,
     ) -> bytes:
         if offset < 0 or length < 0 or offset + length > file_size:
@@ -96,7 +96,7 @@ class EncryptedMalieLibUArchive:
             raise MalieArchiveError(f"Truncated encrypted Malie LIBU {label}.")
         clear = bytearray(aligned_length)
         for block_offset in range(0, aligned_length, 16):
-            clear[block_offset:block_offset + 16] = decrypt_block(
+            clear[block_offset:block_offset + 16] = decrypt_malie_block(
                 encrypted[block_offset:block_offset + 16],
                 aligned_start + block_offset,
                 profile,
@@ -115,7 +115,7 @@ class EncryptedMalieLibUArchive:
         return MalieArchive._validate_leaf_name(name)
 
     @classmethod
-    def open(cls, path: Path, profile: MalieCamelliaProfile) -> "EncryptedMalieLibUArchive":
+    def open(cls, path: Path, profile: MalieProfile) -> "EncryptedMalieLibUArchive":
         source = path.expanduser().resolve()
         if not source.is_file() or source.is_symlink():
             raise MalieArchiveError("An encrypted Malie archive must be a regular, non-linked file.")
@@ -124,8 +124,10 @@ class EncryptedMalieLibUArchive:
             raise MalieArchiveError(
                 "The encrypted Malie archive size is outside the supported range or is not 16-byte block aligned."
             )
-        if len(profile.key) != 52 or any(value < 0 or value > 0xFFFFFFFF for value in profile.key):
-            raise MalieArchiveError("The selected Malie Camellia profile has an invalid expanded key.")
+        try:
+            validate_malie_profile(profile)
+        except ValueError as exc:
+            raise MalieArchiveError(str(exc)) from exc
 
         directory_bases: set[int] = set()
         directory_ranges: list[tuple[int, int]] = []
@@ -358,13 +360,13 @@ class EncryptedMalieLibUArchive:
                                 encrypted_block = source.read(16)
                                 if len(encrypted_block) != 16:
                                     raise MalieArchiveError("A LIBU index update touches a truncated cipher block.")
-                                clear_block = bytearray(decrypt_block(encrypted_block, block_start, self.profile))
+                                clear_block = bytearray(decrypt_malie_block(encrypted_block, block_start, self.profile))
                                 clear_blocks[block_start] = clear_block
                             clear_block[absolute - block_start] = value
 
                     for block_start, clear_block in clear_blocks.items():
                         destination.seek(block_start)
-                        destination.write(encrypt_block(bytes(clear_block), block_start, self.profile))
+                        destination.write(encrypt_malie_block(bytes(clear_block), block_start, self.profile))
 
                     # Payloads are stored at fresh 16-byte boundaries. Their
                     # unused final block bytes are encrypted zero padding.
@@ -373,7 +375,7 @@ class EncryptedMalieLibUArchive:
                         padded_length = self._align_up(len(data))
                         padded = data + bytes(padded_length - len(data))
                         for offset in range(0, padded_length, 16):
-                            destination.write(encrypt_block(
+                            destination.write(encrypt_malie_block(
                                 padded[offset:offset + 16], absolute + offset, self.profile
                             ))
 

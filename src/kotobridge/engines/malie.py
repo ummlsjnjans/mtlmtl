@@ -173,7 +173,7 @@ class MalieAdapter(EngineAdapter):
             # Encrypted LIBP/LIBU archives have no plaintext signature on disk.
             # Only try an encrypted parse with a game-specific profile, and only
             # accept it after the decrypted directory validates end-to-end.
-            if profile is not None and suffix in {".dat", ".bin", ".lib", ".libp"}:
+            if profile is not None and suffix in {".dat", ".bin", ".lib", ".libp", ".libu", ".sdp"}:
                 try:
                     archive = EncryptedMalieArchive.open(archive_path, profile)
                 except MalieArchiveError as libp_error:
@@ -236,7 +236,7 @@ class MalieAdapter(EngineAdapter):
                         )
                 continue
 
-            if signature == b"LIBP" or suffix == ".libp":
+            if signature == b"LIBP" or suffix in {".libp", ".libu"}:
                 encrypted_without_profile.append(relative)
                 continue
 
@@ -248,7 +248,7 @@ class MalieAdapter(EngineAdapter):
 
         if encrypted_without_profile:
             raise ValueError(
-                "KotoBridge found encrypted LIBP (Malie) candidates, but no matching game profile is available "
+                "KotoBridge found encrypted LIBP/LIBU (Malie) candidates, but no matching game profile is available "
                 "to validate them. The extraction stopped rather than creating a partial translation. "
                 "Candidates: " + ", ".join(encrypted_without_profile[:12])
             )
@@ -339,9 +339,8 @@ class MalieAdapter(EngineAdapter):
                 f"Data directory: {'present' if getattr(inspection, 'has_data_directory', False) else 'not found'}\n"
                 f"Loose EXEC-name candidates: {len(loose_execs)}\n"
                 f"Archive candidates: {len(archives)}\n\n"
-                "Supported in this build: loose EXEC files, unencrypted LIB/LIBU archives, and encrypted LIBP "
-                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile; "
-                "generic .dat/.bin candidates are tested against it only when the selected game folder is named Kaminoyu. "
+                "Supported in this build: loose EXEC files, unencrypted LIB/LIBU archives, and profile-validated encrypted LIBP/LIBU "
+                "archives that match a validated game profile. This build includes the Kaminoyu Camellia profile and accepts a local Camellia/CFI profile in kotobridge-malie-profile.json. "
                 "Other game-specific or opaque containers remain unsupported.\n\n"
                 + (
                     "Kaminoyu profile scan:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"

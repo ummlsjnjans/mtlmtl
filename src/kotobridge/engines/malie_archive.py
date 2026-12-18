@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
-from kotobridge.engines.malie_camellia import MalieCamelliaProfile, decrypt_block, encrypt_block
+from kotobridge.engines.malie_cipher import MalieProfile, decrypt_malie_block, encrypt_malie_block, validate_malie_profile
 
 
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -460,7 +460,7 @@ class EncryptedMalieArchive:
     def __init__(
         self,
         path: Path,
-        profile: MalieCamelliaProfile,
+        profile: MalieProfile,
         root: _EncryptedLibPDirectory,
         data_base: int,
         file_size: int,
@@ -497,7 +497,7 @@ class EncryptedMalieArchive:
         file_size: int,
         offset: int,
         length: int,
-        profile: MalieCamelliaProfile,
+        profile: MalieProfile,
         label: str,
     ) -> bytes:
         if offset < 0 or length < 0 or offset + length > file_size:
@@ -515,7 +515,7 @@ class EncryptedMalieArchive:
             raise MalieArchiveError(f"Truncated encrypted Malie {label}.")
         output = bytearray(aligned_length)
         for block_offset in range(0, aligned_length, 16):
-            output[block_offset:block_offset + 16] = decrypt_block(
+            output[block_offset:block_offset + 16] = decrypt_malie_block(
                 encrypted[block_offset:block_offset + 16],
                 aligned_start + block_offset,
                 profile,
@@ -534,7 +534,7 @@ class EncryptedMalieArchive:
         return MalieArchive._validate_leaf_name(name)
 
     @classmethod
-    def open(cls, path: Path, profile: MalieCamelliaProfile) -> "EncryptedMalieArchive":
+    def open(cls, path: Path, profile: MalieProfile) -> "EncryptedMalieArchive":
         source = path.expanduser().resolve()
         if not source.is_file() or source.is_symlink():
             raise MalieArchiveError("An encrypted Malie archive must be a regular, non-linked file.")
@@ -545,8 +545,10 @@ class EncryptedMalieArchive:
             raise MalieArchiveError(
                 "The encrypted Malie archive size is outside the supported range or is not 16-byte block aligned."
             )
-        if len(profile.key) != 52 or any(value < 0 or value > 0xFFFFFFFF for value in profile.key):
-            raise MalieArchiveError("The selected Malie Camellia profile has an invalid expanded key.")
+        try:
+            validate_malie_profile(profile)
+        except ValueError as exc:
+            raise MalieArchiveError(str(exc)) from exc
 
         with source.open("rb") as stream:
             header = cls._decrypt_range(stream, file_size, 0, 16, profile, "header")
@@ -740,7 +742,7 @@ class EncryptedMalieArchive:
                 )
             clear = bytearray(aligned_take)
             for block_offset in range(0, aligned_take, 16):
-                clear[block_offset:block_offset + 16] = decrypt_block(
+                clear[block_offset:block_offset + 16] = decrypt_malie_block(
                     chunk[block_offset:block_offset + 16],
                     position + block_offset,
                     self.profile,
@@ -830,7 +832,7 @@ class EncryptedMalieArchive:
 
         encrypted_prefix = bytearray(len(clear_prefix))
         for block_offset in range(0, len(clear_prefix), 16):
-            encrypted_prefix[block_offset:block_offset + 16] = encrypt_block(
+            encrypted_prefix[block_offset:block_offset + 16] = encrypt_malie_block(
                 clear_prefix[block_offset:block_offset + 16],
                 block_offset,
                 self.profile,
@@ -870,7 +872,7 @@ class EncryptedMalieArchive:
                     if gap_size % 16:
                         raise MalieArchiveError("Encrypted LIBP append padding is not block aligned.")
                     for gap_offset in range(0, gap_size, 16):
-                        destination.write(encrypt_block(
+                        destination.write(encrypt_malie_block(
                             b"\0" * 16,
                             gap_position + gap_offset,
                             self.profile,
@@ -880,7 +882,7 @@ class EncryptedMalieArchive:
                     if len(padded) % 16:
                         raise MalieArchiveError("A replacement EXEC payload is not block aligned after padding.")
                     for block_offset in range(0, len(padded), 16):
-                        destination.write(encrypt_block(
+                        destination.write(encrypt_malie_block(
                             padded[block_offset:block_offset + 16],
                             expected_position + block_offset,
                             self.profile,
