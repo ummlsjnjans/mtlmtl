@@ -220,6 +220,12 @@ class EncryptedMalieLibUArchive:
                     )
                 previous_end = end
 
+            previous_directory_end = 0
+            for start, end in sorted(directory_ranges):
+                if start < previous_directory_end:
+                    raise MalieArchiveError("Encrypted Malie LIBU directory indexes overlap.")
+                previous_directory_end = end
+
             for start, end in directory_ranges:
                 for payload_start, payload_end, name in ranges:
                     if start < payload_end and payload_start < end:
