@@ -12,6 +12,7 @@ from typing import Any
 
 from kotobridge.engines.base import EngineAdapter
 from kotobridge.models import TranslationEntry
+from kotobridge.placeholders import validate_protected_tokens
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,6 +353,7 @@ class NativeEngineAdapter(EngineAdapter):
                     if row_index < 0 or row_index >= len(rows):
                         raise ValueError(f"The source changed since extraction: {entry.file}.")
                     row = rows[row_index]
+                    validate_protected_tokens(entry.source, entry.target)
                     if field == "names":
                         name_index = int(locator[4])
                         values = row.get("names")
