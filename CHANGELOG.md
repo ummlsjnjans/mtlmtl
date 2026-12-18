@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.10 — Malie CFI profiles and GARbro archive coverage
+
+- Added the Malie CFI block transform natively, including the inverse operation needed for encrypted archive patch rebuilding.
+- Added validated per-game JSON profiles for Camellia and CFI; keys are supplied for the exact title and never guessed.
+- Extended Malie candidate inventory to include GARbro's `.sdp` LIB alias and encrypted `.libu` files.
+- Added fixed-vector CFI tests, encrypted LIBU extraction/rebuild coverage, invalid profile checks, and inventory tests.
+- GARbro's MGF and DZI image resources and other non-script formats remain separate asset-preview work; this release does not claim full GARbro compatibility.
+
+
 ## 0.3.9 — Projects home screen and KiriKiri XP3 support
 
 - Reworked the Projects home screen to match the supplied clean layout, with New project, Import patch, Queue, Settings and About actions.
