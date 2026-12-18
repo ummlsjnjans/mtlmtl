@@ -86,8 +86,11 @@ def archive_catalog() -> dict[str, Any]:
 
 def inspect_archive(archive_path: Path | str) -> dict[str, Any]:
     """Open an archive with GARbro and return its validated internal directory."""
-    path = Path(archive_path).expanduser().resolve(strict=True)
-    if not path.is_file() or path.is_symlink():
+    original = Path(archive_path).expanduser()
+    if original.is_symlink():
+        raise GarbroError("The selected archive must be a regular, non-linked file.")
+    path = original.resolve(strict=True)
+    if not path.is_file():
         raise GarbroError("The selected archive must be a regular, non-linked file.")
     return _run(("inspect", str(path)))
 
@@ -101,8 +104,11 @@ def extract_selected(
     if not entry_names:
         raise GarbroError("Select at least one archive entry to extract.")
 
-    archive = Path(archive_path).expanduser().resolve(strict=True)
-    if not archive.is_file() or archive.is_symlink():
+    original = Path(archive_path).expanduser()
+    if original.is_symlink():
+        raise GarbroError("The selected archive must be a regular, non-linked file.")
+    archive = original.resolve(strict=True)
+    if not archive.is_file():
         raise GarbroError("The selected archive must be a regular, non-linked file.")
 
     output = Path(output_folder).expanduser().resolve()
