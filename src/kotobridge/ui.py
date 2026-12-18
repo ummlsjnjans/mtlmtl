@@ -184,54 +184,57 @@ class MainWindow(QMainWindow):
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(0)
 
+        # Compact navigation, matching the clean, document-first layout of RuneTranslate.
         nav = QFrame()
         nav.setObjectName("globalNav")
         nav_layout = QHBoxLayout(nav)
-        nav_layout.setContentsMargins(20, 0, 20, 0)
-        nav_layout.setSpacing(12)
+        nav_layout.setContentsMargins(18, 0, 18, 0)
+        nav_layout.setSpacing(11)
         mark = QLabel("K")
         mark.setObjectName("appMark")
-        mark.setFixedSize(30, 30)
+        mark.setFixedSize(29, 29)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         nav_layout.addWidget(mark)
         brand = QLabel("KotoBridge")
         brand.setObjectName("brandTitle")
         nav_layout.addWidget(brand)
-        back = QPushButton("←  Projects")
-        back.setObjectName("navButton")
-        back.clicked.connect(self._show_projects_page)
-        nav_layout.addSpacing(14)
-        nav_layout.addWidget(back)
+        nav_layout.addSpacing(15)
+
+        projects_link = QPushButton("Translation Projects")
+        projects_link.setObjectName("navButton")
+        projects_link.clicked.connect(self._show_projects_page)
+        nav_layout.addWidget(projects_link)
         nav_layout.addStretch()
 
-        self.import_file_button = QPushButton("Import strings")
-        self.import_file_button.setObjectName("navButton")
-        self.import_file_button.clicked.connect(self.import_strings_file)
-        nav_layout.addWidget(self.import_file_button)
         self.glossary_button = QPushButton("Glossary")
         self.glossary_button.setObjectName("navButton")
         self.glossary_button.clicked.connect(self.edit_glossary)
         nav_layout.addWidget(self.glossary_button)
+        self.import_file_button = QPushButton("Import strings")
+        self.import_file_button.setObjectName("navButton")
+        self.import_file_button.clicked.connect(self.import_strings_file)
+        nav_layout.addWidget(self.import_file_button)
         save_nav = QPushButton("Save")
         save_nav.setObjectName("navButton")
         save_nav.clicked.connect(self.save_project)
         nav_layout.addWidget(save_nav)
-        nav.setFixedHeight(54)
+        nav.setFixedHeight(48)
         page.addWidget(nav)
 
         project_header = QFrame()
         project_header.setObjectName("projectHeader")
         project_layout = QHBoxLayout(project_header)
-        project_layout.setContentsMargins(24, 15, 24, 13)
-        titles = QVBoxLayout()
-        titles.setSpacing(3)
+        project_layout.setContentsMargins(22, 9, 22, 9)
+        project_layout.setSpacing(12)
+        title_stack = QVBoxLayout()
+        title_stack.setSpacing(2)
         self.project_heading = QLabel("No project open")
         self.project_heading.setObjectName("projectHeading")
         self.project_subtitle = QLabel("Choose a game folder to detect its engine and extract dialogue.")
         self.project_subtitle.setObjectName("muted")
-        titles.addWidget(self.project_heading)
-        titles.addWidget(self.project_subtitle)
-        project_layout.addLayout(titles)
+        title_stack.addWidget(self.project_heading)
+        title_stack.addWidget(self.project_subtitle)
+        project_layout.addLayout(title_stack)
         project_layout.addStretch()
         self.engine_label = QLabel("No engine detected")
         self.engine_label.setObjectName("engineBadge")
@@ -241,26 +244,31 @@ class MainWindow(QMainWindow):
         controls_card = QFrame()
         controls_card.setObjectName("toolbarPanel")
         controls = QHBoxLayout(controls_card)
-        controls.setContentsMargins(20, 10, 20, 10)
-        controls.setSpacing(8)
+        controls.setContentsMargins(18, 8, 18, 8)
+        controls.setSpacing(7)
+
         self.source_language = QComboBox()
-        for label, code in (("Japanese", "JA"), ("Chinese (Simplified)", "ZH"), ("Korean", "KO"), ("English", "EN"), ("Auto detect", "auto")):
+        for label, code in (("Japanese", "JA"), ("Chinese", "ZH"), ("Korean", "KO"), ("English", "EN"), ("Auto detect", "auto")):
             self.source_language.addItem(label, code)
-        self.source_language.setMinimumWidth(120)
+        self.source_language.setMinimumWidth(104)
+        self.source_language.setMaximumWidth(132)
         self.target_language = QComboBox()
-        for label, code in (("English", "EN-US"), ("Japanese", "JA"), ("Chinese (Simplified)", "ZH"), ("Korean", "KO"), ("Spanish", "ES"), ("French", "FR"), ("German", "DE")):
+        for label, code in (("English", "EN-US"), ("Japanese", "JA"), ("Chinese", "ZH"), ("Korean", "KO"), ("Spanish", "ES"), ("French", "FR"), ("German", "DE")):
             self.target_language.addItem(label, code)
-        self.target_language.setMinimumWidth(120)
+        self.target_language.setMinimumWidth(100)
+        self.target_language.setMaximumWidth(125)
+
         self.provider = QComboBox()
         self.provider.addItem("DeepL API", "deepl")
         self.provider.addItem("Argos · offline", "argos")
-        self.provider.setMinimumWidth(128)
+        self.provider.setMinimumWidth(125)
+        self.provider.setMaximumWidth(155)
 
         self.api_key = QLineEdit()
         self.api_key.setPlaceholderText("DeepL API key")
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key.setMinimumWidth(130)
-        self.api_key.setMaximumWidth(210)
+        self.api_key.setMinimumWidth(100)
+        self.api_key.setMaximumWidth(175)
         try:
             import keyring
             self.api_key.setText(keyring.get_password("KotoBridge", "deepl") or os.environ.get("DEEPL_AUTH_KEY", ""))
@@ -268,68 +276,89 @@ class MainWindow(QMainWindow):
             self.api_key.setText(os.environ.get("DEEPL_AUTH_KEY", ""))
 
         self.save_key_button = QPushButton("Save key")
-        self.save_key_button.setObjectName("secondaryButton")
+        self.save_key_button.setObjectName("toolbarButton")
         self.save_key_button.clicked.connect(self.save_api_key)
-        source_label = QLabel("From")
-        source_label.setObjectName("fieldLabel")
-        target_label = QLabel("To")
-        target_label.setObjectName("fieldLabel")
-        controls.addWidget(source_label)
+
+        controls.addWidget(QLabel("From"))
         controls.addWidget(self.source_language)
-        controls.addWidget(target_label)
+        controls.addWidget(QLabel("To"))
         controls.addWidget(self.target_language)
-        controls.addWidget(self.provider, 1)
-        controls.addWidget(self.api_key, 2)
+        controls.addSpacing(4)
+        controls.addWidget(self.provider)
+        controls.addWidget(self.api_key, 1)
         controls.addWidget(self.save_key_button)
 
-        self.translate_button = QPushButton("▶  Translate missing")
+        self.translate_button = QPushButton("▶  Translate")
         self.translate_button.setObjectName("primaryButton")
         self.translate_button.clicked.connect(self.translate_missing)
         controls.addWidget(self.translate_button)
-        self.export_button = QPushButton("Export copy")
-        self.export_button.setObjectName("secondaryButton")
+
+        self.export_button = QPushButton("Export")
+        self.export_button.setObjectName("toolbarButton")
         self.export_button.clicked.connect(self.export_project)
         controls.addWidget(self.export_button)
 
-        self.more_button = QPushButton("More  ▾")
-        self.more_button.setObjectName("secondaryButton")
-        self.more_menu = QMenu(self)
+        self.patch_button = QPushButton("Patch  ▾")
+        self.patch_button.setObjectName("toolbarButton")
+        self.patch_menu = QMenu(self)
         for label, callback in (
-            ("Save project", self.save_project),
-            ("Import translations (.kbpatch)", self.import_patch),
             ("Share translations (.kbpatch)", self.export_patch),
             ("Build installable ZIP patch", self.export_game_patch),
             ("Apply installable ZIP patch…", self.apply_game_patch_zip),
         ):
             action = QAction(label, self)
             action.triggered.connect(callback)
+            self.patch_menu.addAction(action)
+        self.patch_button.setMenu(self.patch_menu)
+        controls.addWidget(self.patch_button)
+
+        self.more_button = QPushButton("More  ▾")
+        self.more_button.setObjectName("toolbarButton")
+        self.more_menu = QMenu(self)
+        for label, callback in (
+            ("Save project", self.save_project),
+            ("Import translations (.kbpatch)", self.import_patch),
+            ("Edit glossary and style guide…", self.edit_glossary),
+        ):
+            action = QAction(label, self)
+            action.triggered.connect(callback)
             self.more_menu.addAction(action)
         self.more_menu.addSeparator()
-        glossary_action = QAction("Edit glossary and style guide…", self)
-        glossary_action.triggered.connect(self.edit_glossary)
-        self.more_menu.addAction(glossary_action)
+        diagnostics_action = QAction("About KotoBridge", self)
+        diagnostics_action.triggered.connect(
+            lambda: QMessageBox.information(
+                self, "About KotoBridge",
+                "KotoBridge translates game text into a separate project and exports a translated copy.\\n\\nOriginal game files are left untouched during extraction and export."
+            )
+        )
+        self.more_menu.addAction(diagnostics_action)
         self.more_button.setMenu(self.more_menu)
         controls.addWidget(self.more_button)
+
         self.provider.currentIndexChanged.connect(self._update_provider_controls)
         page.addWidget(controls_card)
 
-        progress_row = QHBoxLayout()
-        progress_row.setContentsMargins(20, 3, 20, 7)
+        progress_strip = QFrame()
+        progress_strip.setObjectName("progressStrip")
+        progress_row = QHBoxLayout(progress_strip)
+        progress_row.setContentsMargins(18, 5, 18, 5)
+        progress_row.setSpacing(12)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(4)
-        self.status = QLabel("Ready  ·  Original game files are never edited")
+        self.progress.setFixedHeight(5)
+        self.status = QLabel("Ready · Original game files are never edited")
         self.status.setObjectName("muted")
+        self.status.setMinimumWidth(255)
         progress_row.addWidget(self.progress, 1)
-        progress_row.addWidget(self.status, 2)
-        page.addLayout(progress_row)
+        progress_row.addWidget(self.status)
+        page.addWidget(progress_strip)
 
         tab_bar = QFrame()
         tab_bar.setObjectName("tabBar")
         tab_layout = QHBoxLayout(tab_bar)
-        tab_layout.setContentsMargins(20, 0, 20, 0)
+        tab_layout.setContentsMargins(18, 0, 18, 0)
         self.editor_tab = QLabel("Text")
         self.editor_tab.setObjectName("activeTab")
         tab_layout.addWidget(self.editor_tab)
@@ -348,16 +377,20 @@ class MainWindow(QMainWindow):
         file_panel.setObjectName("filePanel")
         file_layout = QVBoxLayout(file_panel)
         file_layout.setContentsMargins(0, 0, 0, 0)
+        file_title_row = QHBoxLayout()
+        file_title_row.setContentsMargins(13, 10, 12, 4)
         files_title = QLabel("FILES")
         files_title.setObjectName("sectionHeading")
-        files_title.setContentsMargins(15, 12, 10, 6)
-        file_layout.addWidget(files_title)
+        file_title_row.addWidget(files_title)
+        file_title_row.addStretch()
+        file_layout.addLayout(file_title_row)
         self.file_tree = QTreeWidget()
         self.file_tree.setObjectName("fileTree")
+        self.file_tree.setColumnCount(1)
         self.file_tree.setHeaderHidden(True)
         self.file_tree.setRootIsDecorated(True)
-        self.file_tree.setIndentation(14)
-        self.file_tree.setUniformRowHeights(True)
+        self.file_tree.setIndentation(13)
+        self.file_tree.setUniformRowHeights(False)
         self.file_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.file_tree.itemSelectionChanged.connect(self._file_selection_changed)
         file_layout.addWidget(self.file_tree, 1)
@@ -368,9 +401,10 @@ class MainWindow(QMainWindow):
         text_layout = QVBoxLayout(text_panel)
         text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.setSpacing(0)
+
         filter_row = QHBoxLayout()
-        filter_row.setContentsMargins(15, 8, 15, 8)
-        filter_row.setSpacing(7)
+        filter_row.setContentsMargins(13, 7, 13, 7)
+        filter_row.setSpacing(5)
         filter_label = QLabel("Filter:")
         filter_label.setObjectName("muted")
         filter_row.addWidget(filter_label)
@@ -386,41 +420,53 @@ class MainWindow(QMainWindow):
             self.status_filter_group.addButton(button)
             self.status_buttons[key] = button
             filter_row.addWidget(button)
+        filter_row.addSpacing(4)
+
+        go_line_button = QPushButton("# Go to line")
+        go_line_button.setObjectName("textToolButton")
+        go_line_button.clicked.connect(self.go_to_line)
+        filter_row.addWidget(go_line_button)
+        find_replace_button = QPushButton("Find & replace")
+        find_replace_button.setObjectName("textToolButton")
+        find_replace_button.clicked.connect(self.find_replace)
+        filter_row.addWidget(find_replace_button)
+
         filter_row.addStretch()
         self.filter_edit = QLineEdit()
         self.filter_edit.setObjectName("searchField")
         self.filter_edit.setPlaceholderText("Search source, translation or context…")
         self.filter_edit.setClearButtonEnabled(True)
-        self.filter_edit.setMinimumWidth(220)
+        self.filter_edit.setMinimumWidth(175)
+        self.filter_edit.setMaximumWidth(275)
         self.filter_edit.textChanged.connect(self._apply_filter)
         filter_row.addWidget(self.filter_edit, 1)
         text_layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, 5)
         self.table.setObjectName("translationTable")
-        self.table.setHorizontalHeaderLabels(["#", "STATUS", "SPEAKER", "SOURCE", "TRANSLATION"])
+        self.table.setHorizontalHeaderLabels(["#", "STATUS", "SPEAKER", "SOURCE (JA)", "TRANSLATION"])
         table_header = self.table.horizontalHeader()
         table_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         table_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         table_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         table_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         table_header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(1, 98)
-        self.table.setColumnWidth(2, 125)
+        self.table.setColumnWidth(0, 43)
+        self.table.setColumnWidth(1, 92)
+        self.table.setColumnWidth(2, 105)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(64)
+        self.table.verticalHeader().setDefaultSectionSize(62)
         self.table.setWordWrap(True)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setAlternatingRowColors(True)
+        self.table.setAlternatingRowColors(False)
         self.table.setShowGrid(False)
         self.table.setSortingEnabled(False)
         self.table.itemChanged.connect(self._table_edited)
         text_layout.addWidget(self.table, 1)
 
         editor.addWidget(text_panel)
-        editor.setSizes([205, 1015])
+        editor.setSizes([218, 1002])
         editor.setStretchFactor(0, 0)
         editor.setStretchFactor(1, 1)
         page.addWidget(editor, 1)
@@ -434,60 +480,63 @@ class MainWindow(QMainWindow):
 
     def _style(self):
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #ffffff; color: #202733; font-family: "Segoe UI", "Arial"; font-size: 9pt; }
+            QMainWindow, QWidget { background: #ffffff; color: #252630; font-family: "Segoe UI", "Arial"; font-size: 8.5pt; }
             #projectsPage, #editorPage { background: #ffffff; }
-            #globalNav { background: #ffffff; border-bottom: 1px solid #e6e9ee; }
-            #appMark { background: #202b3a; color: #ffffff; border: 0; border-radius: 7px; font-size: 16pt; font-weight: 800; }
-            #brandTitle { color: #202733; font-size: 11pt; font-weight: 750; }
-            #navCurrent { color: #344052; font-size: 9pt; font-weight: 650; }
-            #navButton { background: transparent; border: 0; color: #5f6876; padding: 7px 9px; font-weight: 550; }
-            #navButton:hover { color: #172231; background: #f3f5f8; }
-            #pageHeading { color: #18212e; font-size: 21pt; font-weight: 720; }
-            #projectHeading { color: #18212e; font-size: 15pt; font-weight: 700; }
-            #muted, #footerText { color: #7a8492; }
-            #footerText { font-size: 8pt; }
-            #sectionTitle { color: #283241; font-size: 10pt; font-weight: 700; }
-            #sectionHeading { color: #7b8491; font-size: 8pt; font-weight: 750; letter-spacing: 1px; }
-            #recentPanel { background: #fbfcfd; border: 1px solid #e6e9ee; border-radius: 6px; }
-            #recentProjects { background: transparent; border: 0; outline: 0; color: #273141; }
-            #recentProjects::item { background: #ffffff; border: 1px solid #e6e9ee; border-radius: 4px; padding: 12px 14px; margin: 2px 1px; }
-            #recentProjects::item:hover { border-color: #b9c7d7; background: #fbfdff; }
-            #recentProjects::item:selected { border-color: #9bb5cf; background: #f2f7fc; color: #1d2b3d; }
-            #emptyState { color: #8a93a0; background: #ffffff; border: 1px dashed #d9dee5; border-radius: 5px; padding: 30px; }
-            #projectHeader, #toolbarPanel, #tabBar { background: #ffffff; border-bottom: 1px solid #e9ebef; }
-            #engineBadge { color: #18704f; background: #eaf8f1; border: 1px solid #cdebdc; border-radius: 4px; padding: 5px 9px; font-weight: 650; }
-            #activeTab { color: #202b3a; font-weight: 700; padding: 11px 6px 9px; border-bottom: 2px solid #202b3a; }
-            #fieldLabel { color: #697483; font-size: 8pt; font-weight: 650; }
-            QPushButton { background: #ffffff; color: #323d4c; border: 1px solid #dce1e7; border-radius: 4px; padding: 7px 11px; min-height: 18px; font-weight: 600; }
-            QPushButton:hover { background: #f6f8fa; border-color: #c6ced8; }
-            QPushButton:pressed { background: #edf0f4; }
-            QPushButton:disabled { color: #a7afb9; background: #f5f6f7; border-color: #eceef1; }
-            #primaryButton { background: #202b3a; color: #ffffff; border: 1px solid #202b3a; padding: 8px 13px; }
-            #primaryButton:hover { background: #344357; border-color: #344357; }
-            #secondaryButton { background: #ffffff; color: #344052; }
-            #secondaryButton:hover { background: #f7f9fb; }
-            #filterButton { border-color: transparent; background: transparent; color: #667180; padding: 5px 7px; min-height: 15px; font-weight: 550; }
-            #filterButton:hover { background: #f4f6f8; }
-            #filterButton:checked { color: #202b3a; background: #eef1f5; border-color: #e1e5ea; }
-            QComboBox, QLineEdit { background: #ffffff; color: #273241; border: 1px solid #dce1e7; border-radius: 4px; padding: 6px 8px; min-height: 19px; }
-            QComboBox:hover, QLineEdit:focus { border-color: #9cabbc; }
-            QComboBox QAbstractItemView { background: #ffffff; color: #273241; selection-background-color: #edf2f7; selection-color: #1f2937; }
-            #filePanel { background: #ffffff; border-right: 1px solid #e6e9ee; }
-            #fileTree { background: #ffffff; color: #3a4451; border: 0; outline: 0; padding: 2px 7px 8px; }
-            #fileTree::item { padding: 6px 5px; border-radius: 3px; }
-            #fileTree::item:hover { background: #f6f8fa; }
-            #fileTree::item:selected { color: #22364d; background: #edf3f8; }
+            #globalNav { background: #ffffff; border-bottom: 1px solid #e7e8ee; }
+            #appMark { background: #5b58d6; color: #ffffff; border: 0; border-radius: 9px; font-size: 15pt; font-weight: 800; }
+            #brandTitle { color: #282832; font-size: 10pt; font-weight: 750; }
+            #navCurrent { color: #555d6b; font-size: 8.5pt; font-weight: 600; }
+            #navButton { background: transparent; border: 0; color: #666d7a; padding: 6px 8px; font-weight: 500; }
+            #navButton:hover { color: #262631; background: #f5f5f9; }
+            #pageHeading { color: #242430; font-size: 20pt; font-weight: 720; }
+            #projectHeading { color: #292936; font-size: 12.5pt; font-weight: 700; }
+            #muted, #footerText { color: #858a97; }
+            #footerText { font-size: 7.5pt; }
+            #sectionTitle { color: #30303d; font-size: 9.5pt; font-weight: 700; }
+            #sectionHeading { color: #8a8d98; font-size: 7.5pt; font-weight: 750; letter-spacing: 1px; }
+            #recentPanel { background: #ffffff; border: 1px solid #e7e8ee; border-radius: 7px; }
+            #recentProjects { background: transparent; border: 0; outline: 0; color: #2c2d37; }
+            #recentProjects::item { background: #ffffff; border: 1px solid #e8e9ee; border-radius: 5px; padding: 12px 13px; margin: 2px 1px; }
+            #recentProjects::item:hover { border-color: #c7c7e8; background: #fafaff; }
+            #recentProjects::item:selected { border-color: #aaa8ee; background: #f4f3ff; color: #33318d; }
+            #emptyState { color: #8a8e99; background: #ffffff; border: 1px dashed #dedfe6; border-radius: 5px; padding: 30px; }
+            #projectHeader, #toolbarPanel, #tabBar, #progressStrip { background: #ffffff; border-bottom: 1px solid #e9eaf0; }
+            #engineBadge { color: #3b8b72; background: #e9f8f2; border: 1px solid #c9ecdf; border-radius: 10px; padding: 4px 9px; font-size: 8pt; font-weight: 650; }
+            #activeTab { color: #514fd1; font-weight: 700; padding: 9px 4px 7px; border-bottom: 2px solid #5b58d6; }
+            #fieldLabel { color: #747987; font-size: 7.5pt; font-weight: 600; }
+            QPushButton { background: #ffffff; color: #424451; border: 1px solid #e0e1e8; border-radius: 5px; padding: 6px 9px; min-height: 17px; font-weight: 550; }
+            QPushButton:hover { background: #f8f8fb; border-color: #c9cad5; }
+            QPushButton:pressed { background: #efeff5; }
+            QPushButton:disabled { color: #b4b5bf; background: #f6f6f8; border-color: #ededf1; }
+            #primaryButton { background: #292934; color: #ffffff; border: 1px solid #292934; padding: 7px 12px; font-weight: 650; }
+            #primaryButton:hover { background: #424250; border-color: #424250; }
+            #secondaryButton, #toolbarButton { background: #ffffff; color: #424451; }
+            #toolbarButton { padding: 6px 10px; }
+            #secondaryButton:hover, #toolbarButton:hover { background: #f7f7fa; }
+            #filterButton { border-color: transparent; background: transparent; color: #888c98; padding: 4px 6px; min-height: 14px; font-weight: 500; }
+            #filterButton:hover { background: #f6f6fa; color: #5455b8; }
+            #filterButton:checked { color: #5553ce; background: #f0efff; border-color: #e4e3ff; }
+            #textToolButton { border: 0; background: transparent; color: #777b88; padding: 4px 6px; min-height: 14px; font-size: 7.7pt; }
+            #textToolButton:hover { color: #514fd1; background: #f5f4ff; }
+            QComboBox, QLineEdit { background: #ffffff; color: #30313c; border: 1px solid #e0e1e8; border-radius: 5px; padding: 5px 7px; min-height: 18px; }
+            QComboBox:hover, QLineEdit:focus { border-color: #aaa9d9; }
+            QComboBox QAbstractItemView { background: #ffffff; color: #30313c; selection-background-color: #eeedff; selection-color: #313087; }
+            #filePanel { background: #ffffff; border-right: 1px solid #e6e7ed; }
+            #fileTree { background: #ffffff; color: #3a3b47; border: 0; outline: 0; padding: 2px 5px 8px; }
+            #fileTree::item { padding: 5px 4px; border-radius: 4px; }
+            #fileTree::item:hover { background: #f8f8fc; }
+            #fileTree::item:selected { color: #4f4dc0; background: #f1f0ff; }
             #textPanel { background: #ffffff; }
-            #translationTable { background: #ffffff; alternate-background-color: #fcfcfd; color: #273241; border: 0; gridline-color: #f0f1f3; selection-background-color: #eef3f8; selection-color: #26364a; outline: 0; }
-            #translationTable::item { padding: 10px 8px; border-bottom: 1px solid #f0f1f3; }
-            #translationTable::item:selected { background: #eef3f8; color: #26364a; }
-            QHeaderView::section { background: #ffffff; color: #7b8491; border: 0; border-bottom: 1px solid #e9ebef; padding: 9px 8px; font-size: 8pt; font-weight: 750; }
-            QSplitter::handle { background: #e8ebef; }
-            QProgressBar { background: #edf0f2; border: 0; border-radius: 2px; min-height: 4px; max-height: 4px; }
-            QProgressBar::chunk { background: #1f8a63; border-radius: 2px; }
-            QMenu { background: #ffffff; color: #273241; border: 1px solid #dfe3e8; padding: 5px; }
+            #translationTable { background: #ffffff; alternate-background-color: #ffffff; color: #31323d; border: 0; gridline-color: #f0f0f3; selection-background-color: #f3f2ff; selection-color: #313087; outline: 0; }
+            #translationTable::item { padding: 9px 8px; border-bottom: 1px solid #eeeef2; }
+            #translationTable::item:selected { background: #f0efff; color: #303087; }
+            QHeaderView::section { background: #ffffff; color: #9295a0; border: 0; border-bottom: 1px solid #e8e8ee; padding: 8px 7px; font-size: 7.3pt; font-weight: 700; }
+            QSplitter::handle { background: #e8e8ed; }
+            QProgressBar { background: #ededf2; border: 0; border-radius: 2px; min-height: 4px; max-height: 4px; color: transparent; }
+            QProgressBar::chunk { background: #42c59b; border-radius: 2px; }
+            QMenu { background: #ffffff; color: #30313c; border: 1px solid #e0e1e8; padding: 5px; }
             QMenu::item { padding: 7px 22px 7px 12px; border-radius: 4px; }
-            QMenu::item:selected { background: #edf2f7; }
+            QMenu::item:selected { background: #f0efff; color: #403eb5; }
         """)
 
     def _show_projects_page(self):
@@ -802,6 +851,11 @@ class MainWindow(QMainWindow):
         self.project_subtitle.setText(str(self.project.game_folder))
         self.engine_label.setText(self.project.engine_name)
         self.count_label.setText(f"{len(entries):,} lines · {translated:,} translated · {pending:,} pending")
+        self.table.setHorizontalHeaderLabels([
+            "#", "STATUS", "SPEAKER",
+            f"SOURCE ({self.source_language.currentData()})",
+            f"TRANSLATION ({self.target_language.currentData()})",
+        ])
 
         self._refresh_file_tree()
         self.table.blockSignals(True)
@@ -834,6 +888,7 @@ class MainWindow(QMainWindow):
             speaker_item.setFlags(speaker_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
 
             source = QTableWidgetItem(entry.source)
+            source.setToolTip(f"File: {entry.file}" + (f"\n{entry.context}" if entry.context else ""))
             source.setFlags(source.flags() & ~Qt.ItemFlag.ItemIsEditable)
 
             target = QTableWidgetItem(entry.target)
@@ -860,31 +915,63 @@ class MainWindow(QMainWindow):
     def _refresh_file_tree(self):
         self.file_tree.blockSignals(True)
         self.file_tree.clear()
-        all_item = QTreeWidgetItem(self.file_tree, [f"All files  ({len(self.project.entries):,})"])
-        all_item.setData(0, Qt.ItemDataRole.UserRole, ("all", ""))
-        all_item.setExpanded(True)
 
-        counts: dict[str, int] = {}
+        file_counts: dict[str, list[int]] = {}
+        folder_counts: dict[str, list[int]] = {}
         for entry in self.project.entries:
-            counts[entry.file] = counts.get(entry.file, 0) + 1
+            values = file_counts.setdefault(entry.file, [0, 0])
+            values[1] += 1
+            if entry.target.strip():
+                values[0] += 1
+
+            parts = PurePosixPath(entry.file).parts
+            prefix: list[str] = []
+            for part in parts[:-1]:
+                prefix.append(part)
+                folder_key = "/".join(prefix)
+                counts = folder_counts.setdefault(folder_key, [0, 0])
+                counts[1] += 1
+                if entry.target.strip():
+                    counts[0] += 1
+
+        translated_all = sum(value[0] for value in file_counts.values())
+        total_all = sum(value[1] for value in file_counts.values())
+
+        def add_row(parent, label: str, key: tuple[str, str], counts: list[int], expanded: bool = False):
+            done, total = counts
+            text = f"{label}   {done:,}/{total:,}" if total else label
+            item = QTreeWidgetItem(parent, [text])
+            item.setData(0, Qt.ItemDataRole.UserRole, key)
+            item.setToolTip(0, f"{label}: {done:,} of {total:,} translated")
+            item.setExpanded(expanded)
+            item.setForeground(0, QColor("#5553c7") if total and done == total else QColor("#42434f"))
+            return item
+
+        root = add_row(
+            self.file_tree,
+            "All files",
+            ("all", ""),
+            [translated_all, total_all],
+            expanded=True,
+        )
 
         folder_nodes: dict[str, QTreeWidgetItem] = {}
-        for relative, count in sorted(counts.items(), key=lambda item: item[0].casefold()):
+        for relative, values in sorted(file_counts.items(), key=lambda item: item[0].casefold()):
             parts = PurePosixPath(relative).parts or (relative,)
-            parent = all_item
+            parent = root
             prefix: list[str] = []
             for part in parts[:-1]:
                 prefix.append(part)
                 key = "/".join(prefix)
                 if key not in folder_nodes:
-                    folder = QTreeWidgetItem(parent, [part])
-                    folder.setData(0, Qt.ItemDataRole.UserRole, ("folder", key))
-                    folder_nodes[key] = folder
+                    folder_nodes[key] = add_row(
+                        parent, part, ("folder", key), folder_counts.get(key, [0, 0]), expanded=False
+                    )
                 parent = folder_nodes[key]
-            leaf = QTreeWidgetItem(parent, [f"{parts[-1]}  ({count:,})"])
-            leaf.setData(0, Qt.ItemDataRole.UserRole, ("file", relative))
+            add_row(parent, parts[-1], ("file", relative), values)
+
         self.file_tree.expandToDepth(1)
-        self.file_tree.setCurrentItem(all_item)
+        self.file_tree.setCurrentItem(root)
         self._file_filter = None
         self.file_tree.blockSignals(False)
 
@@ -927,6 +1014,47 @@ class MainWindow(QMainWindow):
                 elif kind == "folder":
                     matches_file = entry.file == value or entry.file.startswith(value.rstrip("/") + "/")
             self.table.setRowHidden(row, not (matches_query and matches_status and matches_file))
+
+    def go_to_line(self):
+        if not self.project or not self.project.entries:
+            return
+        line, accepted = QInputDialog.getInt(
+            self, "Go to line", "Line number:",
+            1, 1, len(self.project.entries), 1,
+        )
+        if not accepted:
+            return
+        self._set_status_filter("all")
+        self.filter_edit.clear()
+        self.file_tree.setCurrentItem(self.file_tree.topLevelItem(0))
+        row = line - 1
+        self.table.scrollToItem(
+            self.table.item(row, 0), QAbstractItemView.ScrollHint.PositionAtCenter
+        )
+        self.table.setCurrentCell(row, 4)
+
+    def find_replace(self):
+        if not self.project:
+            return
+        find_text, accepted = QInputDialog.getText(
+            self, "Find and replace", "Find in translations:"
+        )
+        if not accepted or not find_text:
+            return
+        replace_text, accepted = QInputDialog.getText(
+            self, "Find and replace", f"Replace {find_text!r} with:"
+        )
+        if not accepted:
+            return
+        changed = 0
+        for entry in self.project.entries:
+            if find_text in entry.target:
+                entry.target = entry.target.replace(find_text, replace_text)
+                entry.status = "edited" if entry.target.strip() else "untranslated"
+                changed += 1
+        self._refresh_table()
+        self._save_project_quietly()
+        self.status.setText(f"Replaced text in {changed:,} translations")
 
     def _table_edited(self, item):
         if not self.project or item.column() != 4:
