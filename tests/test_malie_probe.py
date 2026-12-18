@@ -58,7 +58,7 @@ def test_game_folder_inventory_finds_nested_resources_without_following_links(tm
     (tmp_path / "data" / "system").mkdir()
     (tmp_path / "data" / "system" / "exec.dat").write_bytes(b"fixture")
     (tmp_path / "data" / "archive.lib").write_bytes(b"fixture")
-    (tmp_path / "data" / "archive_payload.bin").write_bytes(b"LIB\\x00fixture")
+    (tmp_path / "data" / "archive_payload.bin").write_bytes(b"LIB\x00fixture")
     (tmp_path / "data" / "voice" / "pack").mkdir(parents=True)
     (tmp_path / "data" / "voice" / "pack" / "stream.lib").write_bytes(b"fixture")
     (tmp_path / "data" / "scripts").mkdir()
