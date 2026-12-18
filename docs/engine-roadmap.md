@@ -48,11 +48,14 @@ AdvHD, ArcGameEngine, Artemis, BGI/Ethornell, CatSystem2, Cyberworks C,system, K
 ## Malie System
 
 - [x] Static PE identification (PE32/PE32+, imported DLL names, embedded engine markers).
-- [x] Shallow game-folder inventory for likely LIB/LIBP/LIBU/DAT resources and `data/system/exec.dat`.
-- [ ] Inspect a user-provided archive/EXEC from the exact game edition.
-- [ ] Determine text encoding, slot structure, and archive profile without writing to the original.
-- [ ] Add an extractor that preserves non-text bytes and creates stable source locators.
-- [ ] Prove extract -> import edited strings -> rebuild -> verify in a copied game folder.
-- [ ] Enable patch-only export only after round-trip and game-launch tests.
+- [x] Shallow game-folder inventory for likely LIB/LIBP/LIBU/DAT resources and loose EXEC candidates.
+- [x] Integrate a native Malie VM parser/rebuilder (MIT MSELib source) into EngineCore.
+- [x] Extract dialogue, chapter/speaker context, character names, and choices from loose EXEC files.
+- [x] Require byte-identical no-change save before extraction and after reinsertion.
+- [x] Stage only changed loose EXEC resources for KotoBridge's delta patch builder.
+- [ ] Run the parser against the user's exact *Kami no Yu* EXEC and verify its no-change round trip.
+- [ ] Add plain LIB/LIBU archive listing/extraction and safe rebuilding.
+- [ ] Identify a matching LIBP key/profile and implement safe encrypted archive support; do not guess keys.
+- [ ] Verify translated patches by launching the exact game edition in a copied game folder.
 
-Current target: probable *Kami no Yu* based on the local folder name. `malie.exe` static metadata confirms Malie System; the game's `data` directory has not been provided, so script extraction is not yet available.
+Current target: probable *Kami no Yu* based on the folder name and Malie executable metadata. The earlier supplied files did not include the game's actual data archive or loose EXEC resource, so title-specific compatibility is not yet verified.
