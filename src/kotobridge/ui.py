@@ -516,19 +516,25 @@ class MainWindow(QMainWindow):
         self.game_patch_button = QPushButton("Build game patch")
         self.untranslated_only = QCheckBox()
         self.untranslated_only.setChecked(False)
+        self.source_language.currentIndexChanged.connect(self._project_languages_changed)
+        self.target_language.currentIndexChanged.connect(self._project_languages_changed)
         self._update_provider_controls()
 
     def _style(self):
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #ffffff; color: #252630; font-family: "Segoe UI", "Arial"; font-size: 8.5pt; }
             #projectsPage, #editorPage { background: #ffffff; }
-            #globalNav { background: #ffffff; border-bottom: 1px solid #e7e8ee; }
-            #appMark { background: #5b58d6; color: #ffffff; border: 0; border-radius: 9px; font-size: 15pt; font-weight: 800; }
+            #appTitleBar { background: #161616; border: 0; }
+            #appTitle { color: #ffffff; font-size: 8pt; font-weight: 600; }
+            #globalNav { background: #ffffff; border-bottom: 1px solid #e4e4e4; }
+            #appMark { background: transparent; color: transparent; border: 3px solid #5b4bff; border-radius: 17px; }
             #brandTitle { color: #282832; font-size: 10pt; font-weight: 750; }
-            #navCurrent { color: #555d6b; font-size: 8.5pt; font-weight: 600; }
-            #navButton { background: transparent; border: 0; color: #666d7a; padding: 6px 8px; font-weight: 500; }
-            #navButton:hover { color: #262631; background: #f5f5f9; }
-            #pageHeading { color: #242430; font-size: 20pt; font-weight: 720; }
+            #navCurrent { color: #27272d; background: #f3f3f3; border: 0; border-radius: 8px; padding: 8px 13px; font-size: 8.5pt; font-weight: 600; }
+            #navButton { background: transparent; border: 0; color: #6b6b6b; padding: 8px 13px; font-weight: 500; }
+            #navButton:hover { color: #262631; background: #f5f5f5; }
+            #freePill { color: #282832; background: #ffffff; border: 1px solid #e4e4e4; border-radius: 12px; padding: 4px 12px; font-size: 7.5pt; font-weight: 700; }
+            #pageHeading { color: #242430; font-size: 18pt; font-weight: 650; }
+            #pageSubtitle { color: #777777; font-size: 9pt; }
             #projectHeading { color: #292936; font-size: 12.5pt; font-weight: 700; }
             #muted, #footerText { color: #858a97; }
             #footerText { font-size: 7.5pt; }
@@ -539,18 +545,24 @@ class MainWindow(QMainWindow):
             #recentProjects::item { background: #ffffff; border: 1px solid #e8e9ee; border-radius: 5px; padding: 12px 13px; margin: 2px 1px; }
             #recentProjects::item:hover { border-color: #c7c7e8; background: #fafaff; }
             #recentProjects::item:selected { border-color: #aaa8ee; background: #f4f3ff; color: #33318d; }
-            #emptyState { color: #8a8e99; background: #ffffff; border: 1px dashed #dedfe6; border-radius: 5px; padding: 30px; }
+            #emptyState { color: #777777; background: #ffffff; border: 1px solid #e4e4e4; border-radius: 9px; padding: 44px 24px; min-height: 150px; }
             #projectHeader, #toolbarPanel, #tabBar, #progressStrip { background: #ffffff; border-bottom: 1px solid #e9eaf0; }
             #engineBadge { color: #3b8b72; background: #e9f8f2; border: 1px solid #c9ecdf; border-radius: 10px; padding: 4px 9px; font-size: 8pt; font-weight: 650; }
             #activeTab { color: #514fd1; font-weight: 700; padding: 9px 4px 7px; border-bottom: 2px solid #5b58d6; }
             #fieldLabel { color: #747987; font-size: 7.5pt; font-weight: 600; }
-            QPushButton { background: #ffffff; color: #424451; border: 1px solid #e0e1e8; border-radius: 5px; padding: 6px 9px; min-height: 17px; font-weight: 550; }
+            QPushButton { background: #ffffff; color: #424451; border: 1px solid #e0e1e8; border-radius: 8px; padding: 8px 13px; min-height: 18px; font-weight: 550; }
             QPushButton:hover { background: #f8f8fb; border-color: #c9cad5; }
             QPushButton:pressed { background: #efeff5; }
             QPushButton:disabled { color: #b4b5bf; background: #f6f6f8; border-color: #ededf1; }
             #primaryButton { background: #292934; color: #ffffff; border: 1px solid #292934; padding: 7px 12px; font-weight: 650; }
             #primaryButton:hover { background: #424250; border-color: #424250; }
-            #secondaryButton, #toolbarButton { background: #ffffff; color: #424451; }
+            #secondaryButton, #toolbarButton, #textButton { background: #ffffff; color: #424451; }
+            #textButton { border: 0; background: transparent; color: #777777; padding: 5px 8px; }
+            #textButton:hover { color: #292934; background: #f5f5f5; }
+            #dialogHeading { color: #242430; font-size: 14pt; font-weight: 650; }
+            #dialogLabel { color: #666666; font-size: 9pt; margin-top: 6px; }
+            #dialogNote { color: #777777; font-size: 8.5pt; }
+            #closeButton { border: 0; background: transparent; color: #777777; font-size: 12pt; padding: 4px 8px; }
             #toolbarButton { padding: 6px 10px; }
             #secondaryButton:hover, #toolbarButton:hover { background: #f7f7fa; }
             #filterButton { border-color: transparent; background: transparent; color: #888c98; padding: 4px 6px; min-height: 14px; font-weight: 500; }
