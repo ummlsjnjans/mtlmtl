@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
-from kotobridge.engines.malie_camellia import MalieCamelliaProfile, decrypt_block, transform_file
+from kotobridge.engines.malie_camellia import MalieCamelliaProfile, decrypt_block, encrypt_block
 
 
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
