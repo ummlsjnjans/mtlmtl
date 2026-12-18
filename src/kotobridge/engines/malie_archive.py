@@ -234,11 +234,21 @@ class MalieArchive:
         return tuple(sorted(entry.internal_path for entry in self._files.values()))
 
     def exec_entries(self) -> list[str]:
+        def is_exec_resource(name: str) -> bool:
+            # Numbered script chunks such as exec1.dat and exec_01.dat are
+            # common enough to recognize, without matching unrelated names
+            # such as "execution" or "exec_notes.txt".
+            stem = Path(name).stem.casefold()
+            return (
+                stem == "exec"
+                or stem.startswith(("exec_", "exec-"))
+                or (stem.startswith("exec") and stem[4:].isdigit())
+            )
+
         return [
             entry.internal_path
             for entry in self._files.values()
-            if Path(entry.name).name.casefold() in {"exec.dat", "exec"}
-            or entry.name.casefold().startswith("exec.")
+            if is_exec_resource(entry.name)
         ]
 
     def read_entry(self, internal_path: str, *, max_bytes: int = MAX_EXEC_BYTES) -> bytes:
