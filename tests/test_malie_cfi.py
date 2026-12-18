@@ -96,19 +96,29 @@ def test_custom_malie_profile_rejects_invalid_key_material(tmp_path: Path):
 
 
 def _make_malie_pe() -> bytes:
-    data = bytearray(0x180)
+    # Match the structurally valid PE fixture used by the core Malie probe tests.
+    data = bytearray(0x400)
     data[:2] = b"MZ"
-    pe_offset = 0x80
-    struct.pack_into("<I", data, 0x3C, pe_offset)
-    data[pe_offset:pe_offset + 4] = b"PE\0\0"
-    struct.pack_into("<HHIIIHH", data, pe_offset + 4, 0x14C, 0, 0, 0, 0, 96, 0)
-    struct.pack_into("<H", data, pe_offset + 24, 0x10B)
-    data.extend(b"Malie System")
-    return bytes(data)
+    struct.pack_into("<I", data, 0x3C, 0x80)
+    data[0x80:0x84] = b"PE\\x00\\x00"
+    struct.pack_into("<HHIIIHH", data, 0x84, 0x014C, 1, 0, 0, 0, 224, 0x010F)
 
+    optional = 0x98
+    struct.pack_into("<H", data, optional, 0x10B)
+    struct.pack_into("<II", data, optional + 96 + 8, 0x1100, 40)
+
+    section = optional + 224
+    data[section:section + 8] = b".rdata\\x00\\x00"
+    struct.pack_into("<IIII", data, section + 8, 0x200, 0x1000, 0x200, 0x200)
+
+    struct.pack_into("<IIIII", data, 0x300, 0, 0, 0, 0x1140, 0)
+    data[0x340:0x34A] = b"kDays.dll\\x00"
+    data[0x360:0x36D] = b"Malie System\\x00"
+    return bytes(data)
 
 def test_malie_inventory_includes_sdp_and_libu_resources(tmp_path: Path):
     (tmp_path / "malie.exe").write_bytes(_make_malie_pe())
+    (tmp_path / "kDays.dll").write_bytes(b"fixture")
     data = tmp_path / "data"
     data.mkdir()
     (data / "resource.sdp").write_bytes(b"LIB\0" + bytes(32))
