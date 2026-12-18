@@ -4,9 +4,27 @@ from pathlib import Path
 import pytest
 
 from kotobridge.engines.native_engine import (
+    ENGINE_DEFINITIONS,
     _host_executable,
+    _run_host,
     get_native_engine,
 )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="The bundled native engine host is a Windows executable.")
+def test_python_and_native_engine_catalogs_stay_in_sync():
+    try:
+        _host_executable()
+    except RuntimeError:
+        pytest.skip("The self-contained engine host has not been published in this source checkout.")
+
+    report = _run_host(["catalog"])
+
+    assert report["success"] is True
+    python_ids = {item.engine_id for item in ENGINE_DEFINITIONS}
+    native_ids = {item["id"] for item in report["engines"]}
+    assert python_ids == native_ids
+    assert len(native_ids) == 31
 
 
 @pytest.mark.skipif(os.name != "nt", reason="The bundled native engine host is a Windows executable.")
