@@ -96,6 +96,29 @@ def test_jsonl_to_source_path_mapping_handles_extensionless_formats():
     assert NativeEngineAdapter._source_file_from_jsonl("scenario/chapter.txt.jsonl", "") == "scenario/chapter.txt"
 
 
+def test_native_engine_extract_maps_structured_yuris_caption(tmp_path: Path, monkeypatch):
+    game = tmp_path / "game"
+    game.mkdir()
+    adapter = get_native_engine(game, "yuris")
+
+    def fake_run(args, timeout=1800):
+        scripts_dir = Path(args[2])
+        (scripts_dir / "config.jsonl").write_text(
+            '{"format":"vntextpatch.yuris-config.v2","caption":"ゲーム設定"}\\n',
+            encoding="utf-8",
+        )
+        return {"success": True, "files": ["config.jsonl"], "errors": []}
+
+    monkeypatch.setattr("kotobridge.engines.native_engine._run_host", fake_run)
+    entries = adapter.extract(game)
+
+    assert len(entries) == 1
+    assert entries[0].source == "ゲーム設定"
+    assert entries[0].file == "config.ybn"
+    assert entries[0].context == "Game configuration caption"
+    assert entries[0].locator == ["native-jsonl", "config.jsonl", 0, "caption"]
+
+
 def test_native_engine_extract_maps_character_names_and_dialogue(tmp_path: Path, monkeypatch):
     game = tmp_path / "game"
     (game / "data").mkdir(parents=True)
