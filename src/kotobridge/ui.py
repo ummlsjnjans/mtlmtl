@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt, QTimer
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QProgressBar, QTableWidget, QInputDialog,
     QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView,
     QSplitter, QTreeWidget, QTreeWidgetItem, QButtonGroup, QMenu,
@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
 
 from kotobridge.memory import TranslationMemory
 from kotobridge.project import Project
-from kotobridge.engines.native_engine import AmbiguousEngineError
+from kotobridge.engines.native_engine import AmbiguousEngineError, ENGINE_DEFINITIONS
+from kotobridge.engines import detect_engine
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator
@@ -88,72 +89,106 @@ class MainWindow(QMainWindow):
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(0)
 
+        title_bar = QFrame()
+        title_bar.setObjectName("appTitleBar")
+        title_layout = QHBoxLayout(title_bar)
+        title_layout.setContentsMargins(12, 0, 12, 0)
+        title = QLabel("KotoBridge")
+        title.setObjectName("appTitle")
+        title_layout.addWidget(title)
+        title_bar.setFixedHeight(27)
+        page.addWidget(title_bar)
+
         nav = QFrame()
         nav.setObjectName("globalNav")
         nav_layout = QHBoxLayout(nav)
-        nav_layout.setContentsMargins(26, 0, 26, 0)
-        mark = QLabel("K")
+        nav_layout.setContentsMargins(24, 0, 24, 0)
+        nav_layout.setSpacing(7)
+
+        mark = QLabel("")
         mark.setObjectName("appMark")
-        mark.setFixedSize(32, 32)
+        mark.setFixedSize(34, 34)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         nav_layout.addWidget(mark)
-        brand = QLabel("KotoBridge")
-        brand.setObjectName("brandTitle")
-        nav_layout.addWidget(brand)
-        nav_layout.addSpacing(24)
-        current = QLabel("Translation Projects")
-        current.setObjectName("navCurrent")
-        nav_layout.addWidget(current)
-        nav_layout.addStretch()
 
-        open_existing = QPushButton("Open project")
-        open_existing.setObjectName("secondaryButton")
-        open_existing.clicked.connect(self.open_project)
-        nav_layout.addWidget(open_existing)
-        import_strings = QPushButton("Import strings")
-        import_strings.setObjectName("secondaryButton")
-        import_strings.clicked.connect(self.import_strings_file)
-        nav_layout.addWidget(import_strings)
-        new_project = QPushButton("+  New project")
-        new_project.setObjectName("primaryButton")
-        new_project.clicked.connect(self.choose_folder)
-        nav_layout.addWidget(new_project)
-        nav.setFixedHeight(58)
+        projects_nav = QPushButton("Translation Projects")
+        projects_nav.setObjectName("navCurrent")
+        projects_nav.setFlat(True)
+        nav_layout.addWidget(projects_nav)
+
+        settings_nav = QPushButton("Settings")
+        settings_nav.setObjectName("navButton")
+        settings_nav.clicked.connect(self.open_settings_dialog)
+        nav_layout.addWidget(settings_nav)
+
+        about_nav = QPushButton("About")
+        about_nav.setObjectName("navButton")
+        about_nav.clicked.connect(self.show_about)
+        nav_layout.addWidget(about_nav)
+
+        nav_layout.addStretch()
+        free_label = QLabel("FREE")
+        free_label.setObjectName("freePill")
+        nav_layout.addWidget(free_label)
+        nav.setFixedHeight(62)
         page.addWidget(nav)
 
         content = QWidget()
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(46, 34, 46, 28)
+        content_layout.setContentsMargins(30, 28, 30, 24)
         content_layout.setSpacing(18)
+
         heading_row = QHBoxLayout()
         heading_stack = QVBoxLayout()
-        heading_stack.setSpacing(4)
-        heading = QLabel("Your translation projects")
+        heading_stack.setSpacing(3)
+        heading = QLabel("Projects")
         heading.setObjectName("pageHeading")
-        subtitle = QLabel("Open a project or start translating a new game. Original files stay untouched.")
-        subtitle.setObjectName("muted")
+        subtitle = QLabel(
+            "Each project translates one game, from Japanese or any other source language, on any supported engine."
+        )
+        subtitle.setObjectName("pageSubtitle")
+        subtitle.setWordWrap(True)
         heading_stack.addWidget(heading)
         heading_stack.addWidget(subtitle)
         heading_row.addLayout(heading_stack)
         heading_row.addStretch()
-        refresh = QPushButton("Refresh")
-        refresh.setObjectName("secondaryButton")
-        refresh.clicked.connect(self._refresh_recent_projects)
-        heading_row.addWidget(refresh)
+
+        self.import_patch_home_button = QPushButton("Import patch")
+        self.import_patch_home_button.setObjectName("secondaryButton")
+        self.import_patch_home_button.clicked.connect(self.import_patch)
+        heading_row.addWidget(self.import_patch_home_button)
+
+        self.queue_home_button = QPushButton("Queue")
+        self.queue_home_button.setObjectName("secondaryButton")
+        self.queue_home_button.clicked.connect(self.open_translation_queue)
+        heading_row.addWidget(self.queue_home_button)
+
+        self.new_project_home_button = QPushButton("+  New project")
+        self.new_project_home_button.setObjectName("primaryButton")
+        self.new_project_home_button.clicked.connect(self.new_project_dialog)
+        heading_row.addWidget(self.new_project_home_button)
         content_layout.addLayout(heading_row)
 
         recent = QFrame()
         recent.setObjectName("recentPanel")
         recent_layout = QVBoxLayout(recent)
-        recent_layout.setContentsMargins(18, 16, 18, 18)
+        recent_layout.setContentsMargins(16, 14, 16, 16)
+        recent_layout.setSpacing(10)
+
         recent_header = QHBoxLayout()
-        recent_title = QLabel("Recent projects")
+        recent_title = QLabel("Saved projects")
         recent_title.setObjectName("sectionTitle")
         recent_header.addWidget(recent_title)
         recent_header.addStretch()
+
         self.recent_count = QLabel("0 saved")
         self.recent_count.setObjectName("muted")
         recent_header.addWidget(self.recent_count)
+
+        open_existing = QPushButton("Open project…")
+        open_existing.setObjectName("textButton")
+        open_existing.clicked.connect(self.open_project)
+        recent_header.addWidget(open_existing)
         recent_layout.addLayout(recent_header)
 
         self.recent_projects = QListWidget()
@@ -163,18 +198,21 @@ class MainWindow(QMainWindow):
         self.recent_projects.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.recent_projects.itemDoubleClicked.connect(self._open_recent_project)
         recent_layout.addWidget(self.recent_projects, 1)
+
         self.no_projects_label = QLabel(
-            "No saved projects yet.\\nChoose New project to scan a game folder, or Import strings to start from CSV/JSON."
+            "No projects yet. Click New project to translate your first game."
         )
         self.no_projects_label.setObjectName("emptyState")
         self.no_projects_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        recent_layout.addWidget(self.no_projects_label)
+        self.no_projects_label.setWordWrap(True)
+        recent_layout.addWidget(self.no_projects_label, 1)
+
         content_layout.addWidget(recent, 1)
         page.addWidget(content, 1)
 
-        footer = QLabel("KotoBridge  ·  Built-in script parsers  ·  Local project files")
+        footer = QLabel("KotoBridge  ·  Built-in game parsers  ·  Local project files")
         footer.setObjectName("footerText")
-        footer.setContentsMargins(46, 0, 46, 16)
+        footer.setContentsMargins(30, 0, 30, 12)
         page.addWidget(footer)
 
     def _build_editor_page(self):
