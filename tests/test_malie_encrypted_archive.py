@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from kotobridge.engines.malie_archive import EncryptedMalieArchive, MalieArchiveError
+from kotobridge.engines.malie_libu import EncryptedMalieLibUArchive
 from kotobridge.engines.malie_camellia import (
     KAMINOYU_PROFILE,
     decrypt_block,
@@ -232,3 +233,123 @@ def test_encrypted_libp_rebuild_encrypts_alignment_gap_before_appending(tmp_path
     assert len(gap) % 16 == 0
     for offset in range(0, len(gap), 16):
         assert decrypt_block(gap[offset:offset + 16], original_size + offset, KAMINOYU_PROFILE) == bytes(16)
+
+
+def build_encrypted_libu(files: list[tuple[str, bytes]]) -> bytes:
+    """Build a small nested encrypted LIBU fixture using the Kaminoyu profile."""
+    assert files
+    root_base = 0
+    child_base = 0x60
+    child_index_start = child_base + 0x10
+    child_data_start = child_index_start + len(files) * 0x50
+    cursor = _align(child_data_start, 16)
+    records: list[bytearray] = []
+    payloads: list[tuple[int, bytes]] = []
+    for name, payload in files:
+        record = bytearray(0x50)
+        encoded = name.encode("utf-16le")
+        assert 0 < len(encoded) <= 0x42
+        record[:len(encoded)] = encoded
+        struct.pack_into("<I", record, 0x44, len(payload))
+        struct.pack_into("<q", record, 0x48, cursor - child_base)
+        records.append(record)
+        payloads.append((cursor, payload))
+        cursor += _align(len(payload), 16)
+    plain = bytearray(_align(cursor, 16))
+
+    root_header = bytearray(16)
+    root_header[:4] = b"LIBU"
+    struct.pack_into("<II", root_header, 4, 0, 1)
+    plain[root_base:root_base + 16] = root_header
+
+    root_record = bytearray(0x50)
+    folder_name = "data".encode("utf-16le")
+    root_record[:len(folder_name)] = folder_name
+    struct.pack_into("<I", root_record, 0x44, len(files))
+    struct.pack_into("<q", root_record, 0x48, child_base - root_base)
+    plain[0x10:0x10 + 0x50] = root_record
+
+    child_header = bytearray(16)
+    child_header[:4] = b"LIBU"
+    struct.pack_into("<II", child_header, 4, 0, len(files))
+    plain[child_base:child_base + 16] = child_header
+    for index, record in enumerate(records):
+        start = child_index_start + index * 0x50
+        plain[start:start + 0x50] = record
+    for offset, payload in payloads:
+        plain[offset:offset + len(payload)] = payload
+
+    encrypted = bytearray(len(plain))
+    for offset in range(0, len(plain), 16):
+        encrypted[offset:offset + 16] = encrypt_block(
+            plain[offset:offset + 16], offset, KAMINOYU_PROFILE
+        )
+    return bytes(encrypted)
+
+
+def test_encrypted_libu_reads_nested_unicode_index_and_exec_entries(tmp_path: Path):
+    expected_exec = b"EXEC script stored in a nested LIBU directory"
+    expected_voice = b"voice resource"
+    path = tmp_path / "data1.dat"
+    path.write_bytes(build_encrypted_libu([
+        ("exec.dat", expected_exec),
+        ("voice.dat", expected_voice),
+    ]))
+
+    archive = EncryptedMalieLibUArchive.open(path, KAMINOYU_PROFILE)
+
+    assert archive.format == "LIBU"
+    assert archive.files == ("data/exec.dat", "data/voice.dat")
+    assert archive.exec_entries() == ["data/exec.dat"]
+    assert archive.read_entry("DATA/EXEC.DAT") == expected_exec
+    assert archive.read_entry("data/voice.dat") == expected_voice
+
+
+def test_encrypted_libu_rebuild_appends_changed_file_and_preserves_other_ciphertext(tmp_path: Path):
+    path = tmp_path / "original.dat"
+    original_exec = b"original EXEC script"
+    original_voice = b"voice data that must remain untouched"
+    path.write_bytes(build_encrypted_libu([
+        ("exec.dat", original_exec),
+        ("voice.dat", original_voice),
+    ]))
+    archive = EncryptedMalieLibUArchive.open(path, KAMINOYU_PROFILE)
+    voice = archive._files["data/voice.dat"]
+    source_bytes = path.read_bytes()
+    original_voice_ciphertext = source_bytes[
+        voice.data_offset:voice.data_offset + _align(voice.size, 16)
+    ]
+
+    output = tmp_path / "patched.dat"
+    replacement = b"translated script which is now longer than before"
+    archive.write_rebuilt(output, {"data/exec.dat": replacement})
+
+    rebuilt = EncryptedMalieLibUArchive.open(output, KAMINOYU_PROFILE)
+    assert rebuilt.read_entry("data/exec.dat") == replacement
+    assert rebuilt.read_entry("data/voice.dat") == original_voice
+    rebuilt_voice = rebuilt._files["data/voice.dat"]
+    rebuilt_voice_ciphertext = output.read_bytes()[
+        rebuilt_voice.data_offset:rebuilt_voice.data_offset + _align(rebuilt_voice.size, 16)
+    ]
+    assert rebuilt_voice_ciphertext == original_voice_ciphertext
+    assert path.read_bytes() == source_bytes
+
+
+def test_kaminoyu_scanner_accepts_profile_validated_encrypted_libu(tmp_path: Path):
+    root = tmp_path / "Kaminoyu"
+    data_dir = root / "data"
+    data_dir.mkdir(parents=True)
+    archive_path = data_dir / "data1.dat"
+    archive_path.write_bytes(build_encrypted_libu([
+        ("exec.dat", b"script"),
+        ("voice.dat", b"audio"),
+    ]))
+
+    result = MalieAdapter._archives_with_exec(root, ["data/data1.dat"])
+
+    assert len(result) == 1
+    relative, archive, exec_names = result[0]
+    assert relative == "data/data1.dat"
+    assert isinstance(archive, EncryptedMalieLibUArchive)
+    assert exec_names == ["data/exec.dat"]
+    assert archive.read_entry("data/exec.dat") == b"script"
