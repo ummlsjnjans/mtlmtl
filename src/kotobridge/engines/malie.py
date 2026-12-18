@@ -108,11 +108,11 @@ def _read_archive_signature(path: Path) -> bytes:
 
 
 class MalieAdapter(EngineAdapter):
-    """Native Malie VM extraction/reinsertion for loose, plain, and profiled LIBP EXEC.
+    """Native Malie VM extraction/reinsertion for loose, plain, and profiled encrypted Malie EXEC.
 
     Loose EXEC and unencrypted LIB/LIBU are read directly. A known game profile
-    may unlock encrypted LIBP after the decrypted header and every index range
-    pass strict structural validation.
+    may unlock encrypted LIBP or LIBU after the decrypted directory data passes
+    strict structural validation.
     """
 
     engine_id = "malie"
@@ -148,7 +148,7 @@ class MalieAdapter(EngineAdapter):
         fail_if_no_exec: bool = False,
         profile_diagnostics: list[str] | None = None,
     ) -> list[tuple[str, MalieArchive | EncryptedMalieArchive | EncryptedMalieLibUArchive, list[str]]]:
-        found: list[tuple[str, MalieArchive | EncryptedMalieArchive, list[str]]] = []
+        found: list[tuple[str, MalieArchive | EncryptedMalieArchive | EncryptedMalieLibUArchive, list[str]]] = []
         encrypted_without_profile: list[str] = []
         validated_without_exec: list[tuple[str, tuple[str, ...]]] = []
         profile = profile_for_game(root)
@@ -170,9 +170,9 @@ class MalieAdapter(EngineAdapter):
                     validated_without_exec.append((relative, archive.files[:20]))
                 continue
 
-            # Encrypted LIBP archives have no plaintext signature on disk. Only
-            # try an encrypted parse when a game-specific profile is known, and
-            # only accept it after the decrypted index validates end-to-end.
+            # Encrypted LIBP/LIBU archives have no plaintext signature on disk.
+            # Only try an encrypted parse with a game-specific profile, and only
+            # accept it after the decrypted directory validates end-to-end.
             if profile is not None and suffix in {".dat", ".bin", ".lib", ".libp"}:
                 try:
                     archive = EncryptedMalieArchive.open(archive_path, profile)
