@@ -113,28 +113,62 @@ namespace KotoBridge.EngineCore.Scripts.Yuris
         public override string GetFilePath(string scriptName)
         {
             // Support explicit selection of a physical compiled script as well
-            // as the logical paths returned by Scripts.
+            // as the logical paths returned by Scripts. Every resolved file is
+            // constrained to the selected game root and may not traverse a
+            // symlink/reparse point.
             string fileName = Path.GetFileName(scriptName);
             if (fileName.Equals(IndexFileName, StringComparison.OrdinalIgnoreCase))
-                return Path.Combine(FolderPath, IndexFileName);
+                return ValidateGamePath(Path.Combine(FolderPath, IndexFileName));
 
             if (IsCompiledScriptFileName(fileName))
-                return Path.Combine(FolderPath, fileName);
+                return ValidateGamePath(Path.Combine(FolderPath, fileName));
 
             string key = NormalizeScriptName(scriptName);
             if (_entries.TryGetValue(key, out YurisScriptListEntry? entry))
-                return Path.Combine(FolderPath, entry.GetCompiledFileName());
+                return ValidateGamePath(Path.Combine(FolderPath, entry.GetCompiledFileName()));
 
-            // Other YU-RIS resources (ysv.ybn, ysc.ybn, yscfg.ybn, yse.ybn,
-            // ysl.ybn, yst.ybn, etc.) are stored by their own names and are
-            // not entries in YSTL. Known resource names must also resolve when
-            // the destination file has not been created yet (Inserter.Add).
+            // Other YU-RIS resources are stored by their own names and are not
+            // entries in YSTL. Known metadata resources must also resolve before
+            // they have been created by Inserter.Add.
             string directPath = base.GetFilePath(scriptName);
             if (IsKnownMetadataResourceFile(fileName) || File.Exists(directPath))
-                return directPath;
+                return ValidateGamePath(directPath);
 
             throw new FileNotFoundException(
                 $"Script '{scriptName}' is neither listed in {IndexFileName} nor a known metadata resource.");
+        }
+
+        private string ValidateGamePath(string candidate)
+        {
+            string root = Path.GetFullPath(FolderPath);
+            string full = Path.GetFullPath(candidate);
+            StringComparison comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            string prefix = Path.EndsInDirectorySeparator(root)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+
+            if (!full.StartsWith(prefix, comparison))
+                throw new InvalidDataException("A YU-RIS script path escaped the selected game folder.");
+
+            string current = root;
+            foreach (string part in Path.GetRelativePath(root, full)
+                         .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            {
+                if (part is "" or "." or "..")
+                    throw new InvalidDataException("A YU-RIS script path contains an unsafe component.");
+
+                current = Path.Combine(current, part);
+                if (!File.Exists(current) && !Directory.Exists(current))
+                    continue;
+
+                FileAttributes attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("YU-RIS script paths may not traverse symbolic links or reparse points.");
+            }
+
+            return full;
         }
 
         public override FolderScriptCollection CreateSibling(string folderPath)
