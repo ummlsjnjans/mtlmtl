@@ -27,7 +27,7 @@ def _encrypt_range(clear: bytes, offset: int = 0) -> bytes:
     )
 
 
-def build_encrypted_libp(files: list[tuple[str, bytes]]) -> bytes:
+def build_encrypted_libp(files: list[tuple[str, bytes]], *, trim_final_padding: bool = False) -> bytes:
     assert files
     assert len(files) + 1 <= 100_000
     record_count = len(files) + 1
@@ -40,9 +40,9 @@ def build_encrypted_libp(files: list[tuple[str, bytes]]) -> bytes:
     struct.pack_into("<I", records[0], 0x1C, len(files))
 
     offsets: list[int] = []
-    payloads: list[tuple[int, bytes]] = []
+    payloads: list[tuple[int, bytes, int]] = []
     cursor_units = 0
-    for index, (name, payload) in enumerate(files, start=1):
+    for file_number, (name, payload) in enumerate(files):
         encoded = name.encode("cp932")
         assert 0 < len(encoded) <= 20
         record = bytearray(0x20)
@@ -50,25 +50,36 @@ def build_encrypted_libp(files: list[tuple[str, bytes]]) -> bytes:
         # The format stores a 16-bit flag at 0x16; the reader sees it in the
         # high half of its 32-bit flags value (0x00010000).
         struct.pack_into("<H", record, 0x16, 1)
-        struct.pack_into("<I", record, 0x18, index - 1)
+        struct.pack_into("<I", record, 0x18, file_number)
         struct.pack_into("<I", record, 0x1C, len(payload))
         records.append(record)
         offsets.append(cursor_units)
-        payloads.append((cursor_units * 0x400, payload))
-        cursor_units += _align(len(payload), KAMINOYU_PROFILE.alignment) // 0x400
+        full_padding = _align(len(payload), KAMINOYU_PROFILE.alignment)
+        stored_padding = (
+            _align(len(payload), 16)
+            if trim_final_padding and file_number == len(files) - 1
+            else full_padding
+        )
+        payloads.append((cursor_units * 0x400, payload, stored_padding))
+        cursor_units += full_padding // 0x400
 
     index_data = b"".join(records)
     offset_data = b"".join(struct.pack("<I", value) for value in offsets)
     raw_end = 16 + len(index_data) + len(offset_data)
     data_base = _align(raw_end, KAMINOYU_PROFILE.alignment)
-    plain = bytearray(data_base + cursor_units * 0x400)
+    total_size = (
+        data_base + payloads[-1][0] + payloads[-1][2]
+        if trim_final_padding and payloads
+        else data_base + cursor_units * 0x400
+    )
+    plain = bytearray(total_size)
     plain[:16] = header
     plain[16:16 + len(index_data)] = index_data
     plain[16 + len(index_data):raw_end] = offset_data
 
-    for relative_offset, payload in payloads:
+    for relative_offset, payload, stored_padding in payloads:
         absolute = data_base + relative_offset
-        padded = payload + b"\0" * (_align(len(payload), KAMINOYU_PROFILE.alignment) - len(payload))
+        padded = payload + b"\0" * (stored_padding - len(payload))
         plain[absolute:absolute + len(padded)] = padded
 
     encrypted = bytearray(len(plain))
@@ -173,3 +184,32 @@ def test_kaminoyu_archive_scanner_uses_the_game_profile(tmp_path: Path):
     assert isinstance(archive, EncryptedMalieArchive)
     assert exec_names == ["exec.dat"]
     assert archive.read_entry("exec.dat") == b"script"
+
+
+def test_encrypted_libp_rebuild_encrypts_alignment_gap_before_appending(tmp_path: Path):
+    path = tmp_path / "short-tail.dat"
+    original_exec = b"original EXEC"
+    original_voice = b"last resource ends before 4 KiB boundary"
+    path.write_bytes(build_encrypted_libp([
+        ("exec.dat", original_exec),
+        ("voice.dat", original_voice),
+    ], trim_final_padding=True))
+    original = EncryptedMalieArchive.open(path, KAMINOYU_PROFILE)
+    assert original.file_size % KAMINOYU_PROFILE.alignment != 0
+    original_size = path.stat().st_size
+
+    output = tmp_path / "short-tail-patched.dat"
+    replacement = b"script with a longer translated line"
+    original.write_rebuilt(output, {"exec.dat": replacement})
+
+    rebuilt = EncryptedMalieArchive.open(output, KAMINOYU_PROFILE)
+    assert rebuilt.read_entry("exec.dat") == replacement
+    assert rebuilt.read_entry("voice.dat") == original_voice
+
+    changed_entry = next(entry for entry in rebuilt._files.values() if entry.name == "exec.dat")
+    append_start = rebuilt.data_base + (rebuilt.offsets[changed_entry.offset_index] << 10)
+    output_bytes = output.read_bytes()
+    gap = output_bytes[original_size:append_start]
+    assert len(gap) % 16 == 0
+    for offset in range(0, len(gap), 16):
+        assert decrypt_block(gap[offset:offset + 16], original_size + offset, KAMINOYU_PROFILE) == b"\\0" * 16
