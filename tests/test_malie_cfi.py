@@ -100,7 +100,7 @@ def _make_malie_pe() -> bytes:
     data = bytearray(0x400)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x80)
-    data[0x80:0x84] = b"PE\\x00\\x00"
+    data[0x80:0x84] = b"PE\x00\x00"
     struct.pack_into("<HHIIIHH", data, 0x84, 0x014C, 1, 0, 0, 0, 224, 0x010F)
 
     optional = 0x98
@@ -108,12 +108,12 @@ def _make_malie_pe() -> bytes:
     struct.pack_into("<II", data, optional + 96 + 8, 0x1100, 40)
 
     section = optional + 224
-    data[section:section + 8] = b".rdata\\x00\\x00"
+    data[section:section + 8] = b".rdata\x00\x00"
     struct.pack_into("<IIII", data, section + 8, 0x200, 0x1000, 0x200, 0x200)
 
     struct.pack_into("<IIIII", data, 0x300, 0, 0, 0, 0x1140, 0)
-    data[0x340:0x34A] = b"kDays.dll\\x00"
-    data[0x360:0x36D] = b"Malie System\\x00"
+    data[0x340:0x34A] = b"kDays.dll\x00"
+    data[0x360:0x36D] = b"Malie System\x00"
     return bytes(data)
 
 def test_malie_inventory_includes_sdp_and_libu_resources(tmp_path: Path):
