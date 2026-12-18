@@ -865,7 +865,16 @@ class EncryptedMalieArchive:
                 for entry, data, expected_position in append_specs:
                     if destination.tell() > expected_position:
                         raise MalieArchiveError("Encrypted LIBP append offsets are not monotonic.")
-                    destination.write(b"\0" * (expected_position - destination.tell()))
+                    gap_size = expected_position - destination.tell()
+                    gap_position = destination.tell()
+                    if gap_size % _BLOCK_SIZE:
+                        raise MalieArchiveError("Encrypted LIBP append padding is not block aligned.")
+                    for gap_offset in range(0, gap_size, _BLOCK_SIZE):
+                        destination.write(encrypt_block(
+                            b"\0" * _BLOCK_SIZE,
+                            gap_position + gap_offset,
+                            self.profile,
+                        ))
                     padded_size = self._align_up(len(data), self.profile.alignment)
                     padded = data + b"\0" * (padded_size - len(data))
                     if len(padded) % _BLOCK_SIZE:
