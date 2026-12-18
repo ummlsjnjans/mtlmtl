@@ -2,6 +2,19 @@ name: Build KotoBridge
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "native/**"
+      - "tests/**"
+      - "README.md"
+      - "CHANGELOG.md"
+      - "docs/**"
+      - "licenses/**"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - ".github/workflows/build-windows.yml"
   push:
     branches: [main]
     paths:
@@ -87,6 +100,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/KotoBridge/licenses | Out-Null
           Copy-Item LICENSE dist/KotoBridge/licenses/KotoBridge-LICENSE.txt -Force
           Copy-Item licenses/CAMELLIA-NOTICE.md dist/KotoBridge/licenses/CAMELLIA-NOTICE.md -Force
+          Copy-Item licenses/GARBRO-MALIE-REFERENCE-NOTICE.md dist/KotoBridge/licenses/GARBRO-MALIE-REFERENCE-NOTICE.md -Force
           Copy-Item native/KotoBridge.EngineCore/UPSTREAM-LICENSE.txt dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-LICENSE.txt -Force
           Copy-Item native/KotoBridge.EngineCore/UPSTREAM-NOTICE.md dist/KotoBridge/licenses/ENGINECORE-UPSTREAM-NOTICE.md -Force
           Copy-Item native/KotoBridge.EngineCore/Malie/MseLib/MSE-LICENSE.txt dist/KotoBridge/licenses/MALIE-MSE-LICENSE.txt -Force
