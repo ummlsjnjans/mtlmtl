@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt, QTimer
 from PySide6.QtGui import QAction
@@ -10,11 +10,13 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QProgressBar, QTableWidget, QInputDialog,
     QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView,
+    QSplitter, QTreeWidget, QTreeWidgetItem, QButtonGroup, QMenu,
 )
 
 from kotobridge.memory import TranslationMemory
 from kotobridge.project import Project
 from kotobridge.engines.native_engine import AmbiguousEngineError
+from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator, OllamaTranslator
 from kotobridge.translation import TranslationService
@@ -58,6 +60,8 @@ class MainWindow(QMainWindow):
         self.project_file: Path | None = None
         self.thread_pool = QThreadPool.globalInstance()
         self._worker = None
+        self._status_filter = "all"
+        self._file_filter: tuple[str, str] | None = None
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(800)
@@ -73,54 +77,84 @@ class MainWindow(QMainWindow):
 
         root = QWidget()
         self.setCentralWidget(root)
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(26, 22, 26, 22)
-        layout.setSpacing(16)
+        page = QVBoxLayout(root)
+        page.setContentsMargins(14, 10, 14, 10)
+        page.setSpacing(9)
 
-        header = QHBoxLayout()
+        # Compact application header, inspired by RuneTranslate's editor layout.
+        header = QFrame()
+        header.setObjectName("topbar")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(10, 8, 10, 8)
+        header_layout.setSpacing(8)
+
+        logo = QLabel("K")
+        logo.setObjectName("appMark")
+        logo.setFixedSize(34, 34)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header_layout.addWidget(logo)
+
         brand = QVBoxLayout()
+        brand.setSpacing(0)
         title = QLabel("KotoBridge")
         title.setObjectName("brandTitle")
-        subtitle = QLabel("Japanese visual-novel translation and patch studio")
+        subtitle = QLabel("Visual novel translation studio")
         subtitle.setObjectName("muted")
         brand.addWidget(title)
         brand.addWidget(subtitle)
-        header.addLayout(brand)
-        header.addStretch()
-        self.open_button = QPushButton("Open game folder")
-        self.open_button.clicked.connect(self.choose_folder)
-        self.import_file_button = QPushButton("Import CSV / JSON")
-        self.import_file_button.setObjectName("secondaryButton")
-        self.import_file_button.clicked.connect(self.import_strings_file)
-        self.open_project_button = QPushButton("Open project")
-        self.open_project_button.setObjectName("secondaryButton")
-        self.open_project_button.clicked.connect(self.open_project)
-        self.import_patch_button = QPushButton("Import translations (.kbpatch)")
-        self.import_patch_button.setObjectName("secondaryButton")
-        self.import_patch_button.clicked.connect(self.import_patch)
-        self.glossary_button = QPushButton("Glossary")
-        self.glossary_button.setObjectName("secondaryButton")
-        self.glossary_button.clicked.connect(self.edit_glossary)
-        header.addWidget(self.open_project_button)
-        header.addWidget(self.import_file_button)
-        header.addWidget(self.import_patch_button)
-        header.addWidget(self.glossary_button)
-        header.addWidget(self.open_button)
-        layout.addLayout(header)
+        header_layout.addLayout(brand)
+        header_layout.addStretch()
 
-        card = QFrame()
-        card.setObjectName("panel")
-        controls = QHBoxLayout(card)
-        controls.setContentsMargins(18, 14, 18, 14)
-        self.engine_label = QLabel("No project loaded")
-        self.engine_label.setObjectName("engineLabel")
-        controls.addWidget(self.engine_label, 2)
+        self.open_project_button = QPushButton("Projects")
+        self.open_project_button.setObjectName("toolButton")
+        self.open_project_button.clicked.connect(self.open_project)
+        self.import_file_button = QPushButton("Import file")
+        self.import_file_button.setObjectName("toolButton")
+        self.import_file_button.clicked.connect(self.import_strings_file)
+        self.glossary_button = QPushButton("Glossary")
+        self.glossary_button.setObjectName("toolButton")
+        self.glossary_button.clicked.connect(self.edit_glossary)
+        self.open_button = QPushButton("＋  Open game folder")
+        self.open_button.setObjectName("primaryButton")
+        self.open_button.clicked.connect(self.choose_folder)
+        header_layout.addWidget(self.open_project_button)
+        header_layout.addWidget(self.import_file_button)
+        header_layout.addWidget(self.glossary_button)
+        header_layout.addWidget(self.open_button)
+        page.addWidget(header)
+
+        project_header = QHBoxLayout()
+        project_header.setContentsMargins(4, 4, 4, 0)
+        project_titles = QVBoxLayout()
+        project_titles.setSpacing(2)
+        self.project_heading = QLabel("No project open")
+        self.project_heading.setObjectName("projectHeading")
+        self.project_subtitle = QLabel("Choose a game folder to detect its engine and extract dialogue.")
+        self.project_subtitle.setObjectName("muted")
+        project_titles.addWidget(self.project_heading)
+        project_titles.addWidget(self.project_subtitle)
+        project_header.addLayout(project_titles)
+        project_header.addStretch()
+        self.engine_label = QLabel("No engine detected")
+        self.engine_label.setObjectName("engineBadge")
+        project_header.addWidget(self.engine_label)
+        page.addLayout(project_header)
+
+        # Language and provider controls stay together, while translation/export
+        # actions are visually separated like the reference editor toolbar.
+        controls_card = QFrame()
+        controls_card.setObjectName("toolbarPanel")
+        controls = QHBoxLayout(controls_card)
+        controls.setContentsMargins(10, 8, 10, 8)
+        controls.setSpacing(7)
+
         self.source_language = QComboBox()
         self.source_language.addItem("Japanese", "JA")
         self.source_language.addItem("Chinese (Simplified)", "ZH")
         self.source_language.addItem("Korean", "KO")
         self.source_language.addItem("English", "EN")
         self.source_language.addItem("Auto detect", "auto")
+
         self.target_language = QComboBox()
         self.target_language.addItem("English", "EN-US")
         self.target_language.addItem("Japanese", "JA")
@@ -129,103 +163,221 @@ class MainWindow(QMainWindow):
         self.target_language.addItem("Spanish", "ES")
         self.target_language.addItem("French", "FR")
         self.target_language.addItem("German", "DE")
+
         self.provider = QComboBox()
-        self.provider.addItem("Ollama (local model)", "ollama")
-        self.provider.addItem("Argos Translate (offline)", "argos")
-        self.provider.addItem("DeepL API (free allowance verified)", "deepl")
+        self.provider.addItem("Ollama · local", "ollama")
+        self.provider.addItem("Argos · offline", "argos")
+        self.provider.addItem("DeepL API", "deepl")
+
         self.api_key = QLineEdit()
-        self.api_key.setPlaceholderText("DeepL API key · :fx Free or 1M-character Developer plan")
+        self.api_key.setPlaceholderText("DeepL API key (optional)")
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key.setMinimumWidth(150)
+        self.api_key.setMaximumWidth(245)
         try:
             import keyring
             self.api_key.setText(keyring.get_password("KotoBridge", "deepl") or os.environ.get("DEEPL_AUTH_KEY", ""))
         except Exception:
             self.api_key.setText(os.environ.get("DEEPL_AUTH_KEY", ""))
+
         self.save_key_button = QPushButton("Save key")
-        self.save_key_button.setObjectName("secondaryButton")
+        self.save_key_button.setObjectName("toolButton")
         self.save_key_button.clicked.connect(self.save_api_key)
-        self.translate_button = QPushButton("Translate missing")
-        self.translate_button.clicked.connect(self.translate_missing)
+        controls.addWidget(QLabel("From"))
         controls.addWidget(self.source_language)
+        controls.addWidget(QLabel("To"))
         controls.addWidget(self.target_language)
-        controls.addWidget(self.provider)
+        controls.addWidget(self.provider, 1)
         controls.addWidget(self.api_key, 2)
         controls.addWidget(self.save_key_button)
+
+        self.translate_button = QPushButton("▶  Translate missing")
+        self.translate_button.setObjectName("primaryButton")
+        self.translate_button.clicked.connect(self.translate_missing)
         controls.addWidget(self.translate_button)
-        layout.addWidget(card)
 
-        bar = QHBoxLayout()
-        self.count_label = QLabel("Open a supported game folder to begin.")
-        self.count_label.setObjectName("muted")
-        bar.addWidget(self.count_label)
-        bar.addStretch()
-        self.export_button = QPushButton("Export translated copy")
-        self.export_button.setObjectName("secondaryButton")
+        self.export_button = QPushButton("Export")
+        self.export_button.setObjectName("toolButton")
         self.export_button.clicked.connect(self.export_project)
-        self.game_patch_button = QPushButton("Build installable .zip patch")
-        self.game_patch_button.setObjectName("secondaryButton")
-        self.game_patch_button.clicked.connect(self.export_game_patch)
-        self.save_button = QPushButton("Save project")
-        self.save_button.setObjectName("secondaryButton")
-        self.save_button.clicked.connect(self.save_project)
-        self.export_patch_button = QPushButton("Share translations (.kbpatch)")
-        self.export_patch_button.setObjectName("secondaryButton")
-        self.export_patch_button.clicked.connect(self.export_patch)
-        bar.addWidget(self.save_button)
-        bar.addWidget(self.export_patch_button)
-        bar.addWidget(self.game_patch_button)
-        bar.addWidget(self.export_button)
-        layout.addLayout(bar)
+        controls.addWidget(self.export_button)
 
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["SOURCE TEXT", "TRANSLATION", "FILE / CONTEXT"])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setAlternatingRowColors(True)
-        self.table.itemChanged.connect(self._table_edited)
-        filter_bar = QHBoxLayout()
-        self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Search source text, translation, file, or context…")
-        self.filter_edit.textChanged.connect(self._apply_filter)
-        self.untranslated_only = QCheckBox("Untranslated only")
-        self.untranslated_only.toggled.connect(self._apply_filter)
-        filter_bar.addWidget(self.filter_edit, 1)
-        filter_bar.addWidget(self.untranslated_only)
-        layout.addLayout(filter_bar)
-        layout.addWidget(self.table, 1)
+        self.more_button = QPushButton("More  ▾")
+        self.more_button.setObjectName("toolButton")
+        self.more_menu = QMenu(self)
+        menu_items = (
+            ("Save project", self.save_project),
+            ("Import translations (.kbpatch)", self.import_patch),
+            ("Share translations (.kbpatch)", self.export_patch),
+            ("Build installable ZIP patch", self.export_game_patch),
+            ("Apply installable ZIP patch…", self.apply_game_patch_zip),
+        )
+        for label, callback in menu_items:
+            action = QAction(label, self)
+            action.triggered.connect(callback)
+            self.more_menu.addAction(action)
+        self.more_menu.addSeparator()
+        glossary_action = QAction("Edit glossary and style guide…", self)
+        glossary_action.triggered.connect(self.edit_glossary)
+        self.more_menu.addAction(glossary_action)
+        self.more_button.setMenu(self.more_menu)
+        controls.addWidget(self.more_button)
+        page.addWidget(controls_card)
 
-        footer = QHBoxLayout()
+        # Thin run progress strip and status text.
+        progress_row = QHBoxLayout()
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(5)
         self.status = QLabel("Ready · Original game files are never edited")
         self.status.setObjectName("muted")
-        footer.addWidget(self.progress, 1)
-        footer.addWidget(self.status, 2)
-        layout.addLayout(footer)
+        progress_row.addWidget(self.progress, 1)
+        progress_row.addWidget(self.status, 2)
+        page.addLayout(progress_row)
+
+        editor = QSplitter(Qt.Orientation.Horizontal)
+        editor.setObjectName("editorSplitter")
+        editor.setChildrenCollapsible(False)
+
+        # Left-hand file navigator.
+        file_panel = QFrame()
+        file_panel.setObjectName("filePanel")
+        file_layout = QVBoxLayout(file_panel)
+        file_layout.setContentsMargins(0, 0, 0, 0)
+        file_layout.setSpacing(5)
+        files_heading = QLabel("FILES")
+        files_heading.setObjectName("sectionHeading")
+        file_layout.addWidget(files_heading)
+        self.file_tree = QTreeWidget()
+        self.file_tree.setObjectName("fileTree")
+        self.file_tree.setHeaderHidden(True)
+        self.file_tree.setRootIsDecorated(True)
+        self.file_tree.setIndentation(14)
+        self.file_tree.setUniformRowHeights(True)
+        self.file_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.file_tree.itemSelectionChanged.connect(self._file_selection_changed)
+        file_layout.addWidget(self.file_tree, 1)
+        editor.addWidget(file_panel)
+
+        # Right-hand translation editor.
+        text_panel = QFrame()
+        text_panel.setObjectName("textPanel")
+        text_layout = QVBoxLayout(text_panel)
+        text_layout.setContentsMargins(0, 0, 0, 0)
+        text_layout.setSpacing(7)
+
+        editor_title = QHBoxLayout()
+        self.editor_tab = QLabel("Text")
+        self.editor_tab.setObjectName("activeTab")
+        editor_title.addWidget(self.editor_tab)
+        editor_title.addStretch()
+        self.count_label = QLabel("Open a game folder to begin.")
+        self.count_label.setObjectName("muted")
+        editor_title.addWidget(self.count_label)
+        text_layout.addLayout(editor_title)
+
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(5)
+        self.status_filter_group = QButtonGroup(self)
+        self.status_filter_group.setExclusive(True)
+        self.status_buttons: dict[str, QPushButton] = {}
+        for key, label in (
+            ("all", "All"),
+            ("pending", "Pending"),
+            ("translated", "Translated"),
+            ("edited", "Edited"),
+            ("failed", "Failed"),
+        ):
+            button = QPushButton(label)
+            button.setObjectName("filterButton")
+            button.setCheckable(True)
+            button.setChecked(key == "all")
+            button.clicked.connect(lambda _checked=False, state=key: self._set_status_filter(state))
+            self.status_filter_group.addButton(button)
+            self.status_buttons[key] = button
+            filter_row.addWidget(button)
+        filter_row.addStretch()
+
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setObjectName("searchField")
+        self.filter_edit.setPlaceholderText("Search source, translation, file or context…")
+        self.filter_edit.setClearButtonEnabled(True)
+        self.filter_edit.setMinimumWidth(220)
+        self.filter_edit.textChanged.connect(self._apply_filter)
+        filter_row.addWidget(self.filter_edit, 1)
+        text_layout.addLayout(filter_row)
+
+        self.table = QTableWidget(0, 5)
+        self.table.setObjectName("translationTable")
+        self.table.setHorizontalHeaderLabels(["#", "STATUS", "SPEAKER", "SOURCE", "TRANSLATION"])
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 48)
+        self.table.setColumnWidth(1, 102)
+        self.table.setColumnWidth(2, 128)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(56)
+        self.table.setWordWrap(True)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.itemChanged.connect(self._table_edited)
+        text_layout.addWidget(self.table, 1)
+
+        editor.addWidget(text_panel)
+        editor.setSizes([225, 995])
+        page.addWidget(editor, 1)
+
+        # Keep legacy export controls available to the existing handlers.
+        self.save_button = QPushButton("Save project")
+        self.export_patch_button = QPushButton("Share translations")
+        self.game_patch_button = QPushButton("Build game patch")
+        self.untranslated_only = QCheckBox()
+        self.untranslated_only.setChecked(False)
 
     def _style(self):
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #10141d; color: #e9edf5; font-family: 'Segoe UI'; font-size: 10pt; }
-            #brandTitle { font-size: 25pt; font-weight: 700; color: #f4f6fb; }
-            #muted { color: #9ba8bb; }
-            #panel { background: #171e2a; border: 1px solid #2a3547; border-radius: 14px; }
-            #engineLabel { font-size: 11pt; font-weight: 600; color: #a5c8ff; }
-            QPushButton { background: #8bb8ff; color: #101827; font-weight: 700; border: 0; border-radius: 9px; padding: 10px 15px; }
-            QPushButton:hover { background: #a9ccff; }
-            QPushButton:disabled { background: #3a4558; color: #8792a5; }
-            #secondaryButton { background: #273449; color: #e8eef8; border: 1px solid #3a4b64; }
-            #secondaryButton:hover { background: #32425a; }
-            QComboBox, QLineEdit { background: #111925; border: 1px solid #35445b; border-radius: 8px; padding: 9px; color: #e9edf5; min-width: 95px; }
-            QComboBox QAbstractItemView { background: #182231; selection-background-color: #344f76; }
-            QTableWidget { background: #141b26; alternate-background-color: #182230; border: 1px solid #2a3547; border-radius: 10px; gridline-color: #263244; selection-background-color: #314b70; }
-            QHeaderView::section { background: #202b3b; color: #9eb0c8; border: 0; padding: 11px; font-size: 9pt; font-weight: 700; }
-            QTableWidget QTableCornerButton::section { background: #202b3b; border: 0; }
-            QProgressBar { background: #202a39; border: 0; border-radius: 4px; min-height: 8px; max-height: 8px; }
-            QProgressBar::chunk { background: #83b4ff; border-radius: 4px; }
+            QMainWindow, QWidget { background: #f6f7f9; color: #252a32; font-family: "Segoe UI", "Arial"; font-size: 9pt; }
+            QMenuBar { background: #ffffff; color: #3c424b; border-bottom: 1px solid #e4e7eb; }
+            QMenuBar::item { padding: 6px 10px; background: transparent; }
+            QMenuBar::item:selected { background: #eef1f5; }
+            QMenu { background: #ffffff; color: #252a32; border: 1px solid #dfe3e8; padding: 5px; }
+            QMenu::item { padding: 7px 22px 7px 12px; border-radius: 4px; }
+            QMenu::item:selected { background: #edf2fa; }
+            #topbar, #toolbarPanel, #filePanel, #textPanel { background: #ffffff; border: 1px solid #e1e5ea; border-radius: 7px; }
+            #appMark { background: #e8efff; color: #2857bd; border: 1px solid #d5e2ff; border-radius: 8px; font-size: 17pt; font-weight: 800; }
+            #brandTitle { color: #202630; font-size: 12pt; font-weight: 750; }
+            #projectHeading { color: #202630; font-size: 15pt; font-weight: 700; }
+            #muted { color: #7c8592; }
+            #engineBadge { color: #365d9d; background: #edf3ff; border: 1px solid #dce7fa; border-radius: 12px; padding: 5px 10px; font-weight: 650; }
+            #sectionHeading { color: #737d8a; font-size: 8pt; font-weight: 750; padding: 8px 10px 2px 10px; letter-spacing: 1px; }
+            QPushButton { background: #ffffff; color: #343b46; border: 1px solid #dce1e7; border-radius: 5px; padding: 7px 10px; font-weight: 600; }
+            QPushButton:hover { background: #f2f5f9; border-color: #cbd3dd; }
+            QPushButton:pressed { background: #e9eef5; }
+            QPushButton:disabled { color: #a8afb8; background: #f4f5f7; }
+            #primaryButton { background: #252a32; color: #ffffff; border: 1px solid #252a32; padding: 8px 13px; }
+            #primaryButton:hover { background: #3b424d; border-color: #3b424d; }
+            #filterButton { border-color: transparent; background: transparent; color: #737d8a; padding: 5px 8px; font-weight: 550; }
+            #filterButton:hover { background: #f0f3f7; }
+            #filterButton:checked { color: #2c5db7; background: #edf3ff; border-color: #dce7fa; }
+            QComboBox, QLineEdit { background: #ffffff; color: #2c323b; border: 1px solid #dce1e7; border-radius: 5px; padding: 7px 8px; min-height: 18px; }
+            QComboBox:hover, QLineEdit:focus { border-color: #9eb5dc; }
+            QComboBox QAbstractItemView { background: #ffffff; color: #252a32; selection-background-color: #e8effb; selection-color: #253c66; }
+            #fileTree { background: #ffffff; color: #39414c; border: 0; outline: 0; padding: 3px 5px 8px 5px; }
+            #fileTree::item { padding: 5px 4px; border-radius: 4px; }
+            #fileTree::item:selected { color: #2857bd; background: #edf3ff; }
+            #translationTable { background: #ffffff; alternate-background-color: #fafbfc; color: #2d333c; border: 1px solid #e5e8ec; gridline-color: #eff1f4; selection-background-color: #edf3ff; selection-color: #253c66; outline: 0; }
+            #translationTable::item { padding: 9px 8px; border-bottom: 1px solid #f0f2f5; }
+            #translationTable::item:selected { background: #edf3ff; color: #253c66; }
+            QHeaderView::section { background: #fbfcfd; color: #87909c; border: 0; border-bottom: 1px solid #e8ebef; padding: 9px 8px; font-size: 8pt; font-weight: 750; }
+            QProgressBar { background: #e8ebef; border: 0; border-radius: 2px; min-height: 5px; max-height: 5px; }
+            QProgressBar::chunk { background: #5279c8; border-radius: 2px; }
         """)
 
     def choose_folder(self):
@@ -260,7 +412,60 @@ class MainWindow(QMainWindow):
             self.status.setText("Extracted safely · Original game files were not changed")
             self.save_project()
         except Exception as exc:
-            QMessageBox.warning(self, "Could not open game", str(exc))
+            try:
+                inspection = inspect_malie_game_folder(Path(folder))
+            except Exception:
+                inspection = None
+            if inspection is not None and inspection.engine == "Malie System":
+                self._show_malie_scan_error(Path(folder), exc, inspection)
+            else:
+                QMessageBox.warning(self, "Could not open game", str(exc))
+
+    def _show_malie_scan_error(self, folder: Path, error: Exception, inspection=None):
+        inspection = inspection or inspect_malie_game_folder(folder)
+        candidate_lines: list[str] = []
+        for relative in (inspection.resource_candidates or [])[:18]:
+            try:
+                candidate = folder.joinpath(*PurePosixPath(relative).parts)
+                size = candidate.stat().st_size
+                with candidate.open("rb") as stream:
+                    header = stream.read(16)
+                candidate_lines.append(
+                    f"  • {relative}  ({size:,} bytes; header {header.hex(' ') or 'empty'})"
+                )
+            except OSError:
+                candidate_lines.append(f"  • {relative}  (could not read metadata)")
+
+        archive_names = inspection.data_archives or []
+        exec_names = inspection.loose_exec_files or []
+        lines = [
+            "KotoBridge recognized Malie System from the game's executable, but it could not locate a script resource it can currently read.",
+            "",
+            f"Game folder: {folder}",
+            f"Data folder: {'found' if inspection.has_data_directory else 'not found'}",
+            f"Loose EXEC-name candidates: {len(exec_names)}",
+            f"LIB/LIBU/LIBP/.dat archive candidates: {len(archive_names)}",
+        ]
+        if exec_names:
+            lines.extend(["", "Loose EXEC candidates:"] + [f"  • {name}" for name in exec_names[:12]])
+        if archive_names:
+            lines.extend(["", "Archive candidates:"] + [f"  • {name}" for name in archive_names[:18]])
+        if candidate_lines:
+            lines.extend(["", "Other possible resource containers (not assumed to be archives):"] + candidate_lines)
+        if inspection.notes:
+            lines.extend(["", "Inspection notes:"] + [f"  • {note}" for note in inspection.notes[:8]])
+        lines.extend([
+            "",
+            "What this means:",
+            "• Engine detection succeeded; script extraction did not.",
+            "• KotoBridge can currently read loose Malie EXEC files and EXEC entries in unencrypted LIB/LIBU archives.",
+            "• A generic .dat or .bin file may use a game-specific or encrypted layout. KotoBridge will not guess its format or rewrite it.",
+            "",
+            "Next step: check that this is the complete installed game folder. The listed resource names and headers give us the evidence needed to identify the edition's container format.",
+            "",
+            f"Original diagnostic: {error}",
+        ])
+        QMessageBox.warning(self, "Malie resources not recognized", "\n".join(lines))
 
     def import_strings_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import strings", "", "Translation files (*.csv *.json)")
@@ -390,42 +595,139 @@ class MainWindow(QMainWindow):
     def _refresh_table(self):
         if not self.project:
             return
+        entries = self.project.entries
+        translated = sum(bool(entry.target.strip()) for entry in entries)
+        edited = sum(getattr(entry, "status", "") == "edited" for entry in entries)
+        pending = sum(not entry.target.strip() for entry in entries)
+
+        project_name = self.project.source_file.stem if self.project.source_file else self.project.game_folder.name
+        self.project_heading.setText(project_name or "Translation project")
+        self.project_subtitle.setText(str(self.project.game_folder))
+        self.engine_label.setText(self.project.engine_name)
+        self.count_label.setText(f"{len(entries):,} lines · {translated:,} translated · {pending:,} pending")
+
+        self._refresh_file_tree()
         self.table.blockSignals(True)
-        self.table.setRowCount(len(self.project.entries))
-        for row, entry in enumerate(self.project.entries):
+        self.table.setRowCount(len(entries))
+        for row, entry in enumerate(entries):
+            status = "pending" if not entry.target.strip() else (
+                "edited" if getattr(entry, "status", "") == "edited" else "translated"
+            )
+            speaker = ""
+            marker = "Speaker: "
+            if marker in entry.context:
+                speaker = entry.context.split(marker, 1)[1].split(" · ", 1)[0]
+
+            number_item = QTableWidgetItem(str(row + 1))
+            number_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            number_item.setFlags(number_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+
+            status_item = QTableWidgetItem(status)
+            status_item.setFlags(status_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+
+            speaker_item = QTableWidgetItem(speaker)
+            speaker_item.setFlags(speaker_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+
             source = QTableWidgetItem(entry.source)
             source.setFlags(source.flags() & ~Qt.ItemFlag.ItemIsEditable)
+
             target = QTableWidgetItem(entry.target)
-            context = QTableWidgetItem(f"{entry.file}  ·  {entry.context}")
-            context.setFlags(context.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 0, source)
-            self.table.setItem(row, 1, target)
-            self.table.setItem(row, 2, context)
+            target.setToolTip("Double-click to edit. Changes are saved automatically.")
+            self.table.setItem(row, 0, number_item)
+            self.table.setItem(row, 1, status_item)
+            self.table.setItem(row, 2, speaker_item)
+            self.table.setItem(row, 3, source)
+            self.table.setItem(row, 4, target)
         self.table.blockSignals(False)
-        translated = sum(bool(entry.target.strip()) for entry in self.project.entries)
-        self.engine_label.setText(self.project.engine_name)
-        self.count_label.setText(f"{len(self.project.entries):,} strings  ·  {translated:,} translated  ·  {len(self.project.entries)-translated:,} remaining")
+
+        counts = {
+            "all": len(entries),
+            "pending": pending,
+            "translated": translated - edited,
+            "edited": edited,
+            "failed": sum(getattr(entry, "status", "") == "failed" for entry in entries),
+        }
+        labels = {"all": "All", "pending": "Pending", "translated": "Translated", "edited": "Edited", "failed": "Failed"}
+        for key, button in self.status_buttons.items():
+            button.setText(f"{labels[key]}  {counts[key]:,}")
+        self._apply_filter()
+
+    def _refresh_file_tree(self):
+        self.file_tree.clear()
+        all_item = QTreeWidgetItem(self.file_tree, [f"All files  ({len(self.project.entries):,})"])
+        all_item.setData(0, Qt.ItemDataRole.UserRole, ("all", ""))
+        all_item.setExpanded(True)
+
+        counts: dict[str, int] = {}
+        for entry in self.project.entries:
+            counts[entry.file] = counts.get(entry.file, 0) + 1
+
+        folder_nodes: dict[str, QTreeWidgetItem] = {}
+        for relative, count in sorted(counts.items(), key=lambda item: item[0].casefold()):
+            parts = PurePosixPath(relative).parts
+            parent = all_item
+            prefix: list[str] = []
+            for part in parts[:-1]:
+                prefix.append(part)
+                key = "/".join(prefix)
+                if key not in folder_nodes:
+                    folder = QTreeWidgetItem(parent, [part])
+                    folder.setData(0, Qt.ItemDataRole.UserRole, ("folder", key))
+                    folder_nodes[key] = folder
+                parent = folder_nodes[key]
+            leaf = QTreeWidgetItem(parent, [f"{parts[-1]}  ({count:,})"])
+            leaf.setData(0, Qt.ItemDataRole.UserRole, ("file", relative))
+        self.file_tree.expandToDepth(1)
+        self.file_tree.setCurrentItem(all_item)
+
+    def _file_selection_changed(self):
+        items = self.file_tree.selectedItems()
+        if not items:
+            self._file_filter = None
+        else:
+            data = items[0].data(0, Qt.ItemDataRole.UserRole)
+            if not data or data[0] == "all":
+                self._file_filter = None
+            else:
+                self._file_filter = (data[0], data[1])
+        self._apply_filter()
+
+    def _set_status_filter(self, status: str):
+        self._status_filter = status
+        button = self.status_buttons.get(status)
+        if button:
+            button.setChecked(True)
         self._apply_filter()
 
     def _apply_filter(self, *_args):
         if not self.project:
             return
         query = self.filter_edit.text().strip().casefold()
-        only_untranslated = self.untranslated_only.isChecked()
         for row, entry in enumerate(self.project.entries):
-            matches_query = not query or query in " ".join((entry.source, entry.target, entry.file, entry.context)).casefold()
-            matches_status = not only_untranslated or not entry.target.strip()
-            self.table.setRowHidden(row, not (matches_query and matches_status))
+            entry_status = "pending" if not entry.target.strip() else (
+                "edited" if getattr(entry, "status", "") == "edited" else "translated"
+            )
+            matches_query = not query or query in " ".join(
+                (entry.source, entry.target, entry.file, entry.context)
+            ).casefold()
+            matches_status = self._status_filter == "all" or entry_status == self._status_filter
+            matches_file = True
+            if self._file_filter:
+                kind, value = self._file_filter
+                if kind == "file":
+                    matches_file = entry.file == value
+                elif kind == "folder":
+                    matches_file = entry.file == value or entry.file.startswith(value.rstrip("/") + "/")
+            self.table.setRowHidden(row, not (matches_query and matches_status and matches_file))
 
     def _table_edited(self, item):
-        if not self.project or item.column() != 1:
+        if not self.project or item.column() != 4:
             return
         entry = self.project.entries[item.row()]
         entry.target = item.text()
-        entry.status = "translated" if entry.target.strip() else "untranslated"
-        translated = sum(bool(entry.target.strip()) for entry in self.project.entries)
-        self.count_label.setText(f"{len(self.project.entries):,} strings  ·  {translated:,} translated  ·  {len(self.project.entries)-translated:,} remaining")
-        self._apply_filter()
+        entry.status = "edited" if entry.target.strip() else "untranslated"
+        self._refresh_table()
+        self.table.setCurrentCell(item.row(), 4)
         if self.project_file is not None:
             self.save_timer.start()
 
