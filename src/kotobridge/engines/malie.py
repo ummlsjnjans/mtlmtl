@@ -320,7 +320,7 @@ class MalieAdapter(EngineAdapter):
                 "generic .dat/.bin candidates are tested against it only when the selected game folder is named Kaminoyu. "
                 "Other game-specific or opaque containers remain unsupported.\n\n"
                 + (
-                    "Kaminoyu profile scan:\n" + "\\n".join(f"  - {item}" for item in profile_scan_details) + "\\n\\n"
+                    "Kaminoyu profile scan:\n" + "\n".join(f"  - {item}" for item in profile_scan_details) + "\n\n"
                     if profile_for_game(game_root) is not None and profile_scan_details
                     else ""
                 )

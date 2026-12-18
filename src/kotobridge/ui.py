@@ -691,8 +691,8 @@ class MainWindow(QMainWindow):
             "",
             "What this means:",
             "• Executable detection succeeded; script extraction did not.",
-            "• This build reads loose EXEC files and EXEC entries inside unencrypted LIB/LIBU archives.",
-            "• Generic .dat/.bin files are inspected by signature. Unknown or encrypted containers are not guessed or rewritten.",
+            "• This build reads loose EXEC files, unencrypted LIB/LIBU, and encrypted LIBP archives that pass a matching game-profile validation.",
+            "• The Kaminoyu Camellia profile is automatically tested when the selected game folder is named Kaminoyu; other unknown encryption profiles are not guessed or rewritten.",
             "• No original game files were changed.",
             "",
             "Select the installed game directory that contains both the executable and its data resources. A disc-image folder or only the executable is not enough.",
@@ -704,7 +704,7 @@ class MainWindow(QMainWindow):
         dialog.setIcon(QMessageBox.Icon.Warning)
         dialog.setWindowTitle("Malie detected · scripts not readable")
         dialog.setText(
-            "KotoBridge identified Malie System, but did not find a script resource this build can currently extract."
+            "KotoBridge identified Malie System, but none of the discovered resources passed script-format validation."
         )
         dialog.setInformativeText(
             "Engine detection succeeded; script extraction did not. Expand Details to see the resource inventory and signatures."
