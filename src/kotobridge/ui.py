@@ -243,7 +243,7 @@ class MainWindow(QMainWindow):
                 selected, accepted = QInputDialog.getItem(
                     self,
                     "Choose the game's script engine",
-                    "Several built-in formats match this folder. Select the one used for the game's dialogue:",
+                    "Some script files use shared or generic extensions. Choose the parser that matches this game's engine:",
                     options,
                     0,
                     False,
