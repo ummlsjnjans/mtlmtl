@@ -37,6 +37,10 @@ namespace KotoBridge.EngineCore.Scripts.Yuris
             TextEncoding = new YurisEncoding(folderPath);
             _scriptList = new YurisScriptList();
 
+            // Validate the physical index before reading it through a plain
+            // collection; this avoids following a linked index outside the game.
+            string indexPath = ValidateGamePath(Path.Combine(FolderPath, IndexFileName));
+
             // Load the index through a plain collection: resolving the index
             // itself must not recurse through the YSTL logical-path mapping.
             var indexCollection = new FolderScriptCollection(folderPath, ".ybn", format);
@@ -175,7 +179,7 @@ namespace KotoBridge.EngineCore.Scripts.Yuris
         {
             Directory.CreateDirectory(folderPath);
 
-            string sourceIndex = Path.GetFullPath(Path.Combine(FolderPath, IndexFileName));
+            string sourceIndex = ValidateGamePath(Path.Combine(FolderPath, IndexFileName));
             string destinationIndex = Path.GetFullPath(Path.Combine(folderPath, IndexFileName));
 
             StringComparison pathComparison = OperatingSystem.IsWindows()
