@@ -10,6 +10,7 @@ from kotobridge.engines.base import EngineAdapter
 from kotobridge.engines.malie_archive import EncryptedMalieArchive, MalieArchive, MalieArchiveError
 from kotobridge.engines.malie_libu import EncryptedMalieLibUArchive
 from kotobridge.engines.malie_camellia import profile_for_game
+from kotobridge.engines.malie_cipher import decrypt_malie_block
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
@@ -229,6 +230,32 @@ class MalieAdapter(EngineAdapter):
         return found, diagnostics
 
     @staticmethod
+    def _probe_libp_empty_root_marker(path: Path, profile) -> str:
+        """Check the known LIBP empty-root index block without scanning the archive.
+
+        Standard Malie LIBP archives begin with a 0x10-byte header followed by a
+        0x20-byte root index record. The first 16 bytes of that root record are an
+        empty name and therefore decrypt to zero. This is a diagnostic fingerprint
+        only; a positive result is never enough to accept an archive.
+        """
+        try:
+            with path.open("rb") as stream:
+                stream.seek(0x10)
+                encrypted = stream.read(16)
+        except OSError as exc:
+            return f"could not read offset 0x10 ({str(exc)[:160]})"
+        if len(encrypted) != 16:
+            return "no complete 16-byte root-index block at offset 0x10"
+        try:
+            clear = decrypt_malie_block(encrypted, 0x10, profile)
+        except Exception as exc:
+            return f"could not decrypt the marker ({str(exc)[:160]})"
+        if clear == bytes(16):
+            return "MATCH: decrypts to the expected 16 zero bytes"
+        return f"NO MATCH: decrypted marker is {clear.hex(' ')}"
+
+
+    @staticmethod
     def _archives_with_exec(
         root: Path,
         archive_paths: list[str],
@@ -305,6 +332,14 @@ class MalieAdapter(EngineAdapter):
                                 f"{relative}: profile did not decrypt a LIBP or LIBU header "
                                 f"(LIBP: {libp_error}; LIBU: {libu_error})."
                             )
+                            if suffix in {".dat", ".bin", ".lib", ".libp", ".libu", ".sdp"}:
+                                fingerprint = MalieAdapter._probe_libp_empty_root_marker(
+                                    archive_path, profile
+                                )
+                                profile_diagnostics.append(
+                                    f"{relative}: standard LIBP empty-root fingerprint at offset 0x10: "
+                                    f"{fingerprint}."
+                                )
                         continue
 
                 exec_names = archive.exec_entries()

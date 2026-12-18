@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.12 — Malie LIBP key fingerprint diagnostics
+
+- Added a read-only known-plaintext fingerprint for the standard encrypted LIBP root index record at offset 0x10.
+- The fingerprint is reported when the selected profile fails both LIBP and LIBU header checks. It reads only one 16-byte block and never accepts an archive by itself.
+- Added tests for matching and mismatched profiles.
+
+
 ## 0.3.11 — Malie raw EXEC identification fallback
 
 - Added a bounded fallback that tests small opaque `.dat`, `.bin`, and `.exec` candidates as loose Malie EXEC resources when no named EXEC or readable archive is found.
