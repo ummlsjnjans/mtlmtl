@@ -829,9 +829,9 @@ class EncryptedMalieArchive:
             raise MalieArchiveError("The encrypted LIBP metadata dimensions changed unexpectedly.")
 
         encrypted_prefix = bytearray(len(clear_prefix))
-        for block_offset in range(0, len(clear_prefix), _BLOCK_SIZE):
-            encrypted_prefix[block_offset:block_offset + _BLOCK_SIZE] = encrypt_block(
-                clear_prefix[block_offset:block_offset + _BLOCK_SIZE],
+        for block_offset in range(0, len(clear_prefix), 16):
+            encrypted_prefix[block_offset:block_offset + 16] = encrypt_block(
+                clear_prefix[block_offset:block_offset + 16],
                 block_offset,
                 self.profile,
             )
@@ -867,21 +867,21 @@ class EncryptedMalieArchive:
                         raise MalieArchiveError("Encrypted LIBP append offsets are not monotonic.")
                     gap_size = expected_position - destination.tell()
                     gap_position = destination.tell()
-                    if gap_size % _BLOCK_SIZE:
+                    if gap_size % 16:
                         raise MalieArchiveError("Encrypted LIBP append padding is not block aligned.")
-                    for gap_offset in range(0, gap_size, _BLOCK_SIZE):
+                    for gap_offset in range(0, gap_size, 16):
                         destination.write(encrypt_block(
-                            b"\0" * _BLOCK_SIZE,
+                            b"\0" * 16,
                             gap_position + gap_offset,
                             self.profile,
                         ))
                     padded_size = self._align_up(len(data), self.profile.alignment)
                     padded = data + b"\0" * (padded_size - len(data))
-                    if len(padded) % _BLOCK_SIZE:
+                    if len(padded) % 16:
                         raise MalieArchiveError("A replacement EXEC payload is not block aligned after padding.")
-                    for block_offset in range(0, len(padded), _BLOCK_SIZE):
+                    for block_offset in range(0, len(padded), 16):
                         destination.write(encrypt_block(
-                            padded[block_offset:block_offset + _BLOCK_SIZE],
+                            padded[block_offset:block_offset + 16],
                             expected_position + block_offset,
                             self.profile,
                         ))
