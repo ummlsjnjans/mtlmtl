@@ -37,7 +37,7 @@ ENGINE_DEFINITIONS: tuple[NativeEngineDefinition, ...] = (
     NativeEngineDefinition("kirikiri-soc", "KiriKiri SOC", ".soc"),
     NativeEngineDefinition("kirikiri-ks-text", "KiriKiri KAG text scripts", ".txt", ambiguous=True),
     NativeEngineDefinition("artemis-text-txt", "Artemis text scripts (.txt)", ".txt", ambiguous=True),
-    NativeEngineDefinition("kirikiri-tjs", "KiriKiri TJS", ".tjs", ambiguous=True),
+    NativeEngineDefinition("kirikiri-tjs", "KiriKiri TJS", ".tjs", ambiguous=False),
     NativeEngineDefinition("majiro", "Majiro", ".mjo"),
     NativeEngineDefinition("musica", "Musica", ".sc"),
     NativeEngineDefinition("mware", "Mware", ".nut"),
