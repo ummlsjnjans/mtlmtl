@@ -20,7 +20,7 @@ def test_native_catalog_covers_upstream_engine_families():
         "kirikiri-tjs", "majiro", "musica", "mware", "propeller", "qlie",
         "reallive", "renpy", "shsystem", "silkys-map", "silkys-mes", "softpal",
         "systemnnn-dev", "systemnnn-release", "tmrhiro-code", "tmrhiro-text",
-        "whale", "yuris",
+        "whale", "yuris", "kirikiri-soc", "kirikiri-ks-text", "artemis-text-txt",
     }
     assert expected.issubset(ids)
 
@@ -47,6 +47,17 @@ def test_asks_for_explicit_format_when_txt_is_ambiguous(tmp_path: Path):
     assert {"reallive", "tmrhiro-text", "whale", "kirikiri-ks-text", "artemis-text-txt"} <= ids
     with pytest.raises(AmbiguousEngineError):
         raise AmbiguousEngineError(candidates)
+
+
+def test_tjs_uses_signature_dispatch_without_asking_for_an_extra_engine_choice(tmp_path: Path):
+    script_dir = tmp_path / "data" / "scenario"
+    script_dir.mkdir(parents=True)
+    (script_dir / "chapter01.tjs").write_text('var text = "こんにちは";', encoding="utf-8")
+
+    candidates = find_native_engine_candidates(tmp_path)
+
+    assert [item.engine_id for item in candidates] == ["kirikiri-tjs"]
+    assert candidates[0].ambiguous is False
 
 
 def test_kaguya_detection_uses_exact_message_dat_name(tmp_path: Path):
