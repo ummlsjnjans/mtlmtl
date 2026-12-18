@@ -22,11 +22,37 @@ namespace KotoBridge.GARbroHost
             RecursionLimit = 64
         };
 
+        private static bool _catalogInitialized;
+        private static string _schemeLoadWarning;
+
+        private static void InitializeCatalog()
+        {
+            if (_catalogInitialized)
+                return;
+
+            var catalog = FormatCatalog.Instance;
+            string schemePath = Path.Combine(catalog.DataDirectory, "Formats.dat");
+            if (File.Exists(schemePath))
+            {
+                try
+                {
+                    using (var input = File.OpenRead(schemePath))
+                        catalog.DeserializeScheme(input);
+                }
+                catch (Exception ex)
+                {
+                    _schemeLoadWarning = "GARbro Formats.dat could not be loaded: " + ex.Message;
+                }
+            }
+            _catalogInitialized = true;
+        }
+
         private static int Main(string[] args)
         {
             Console.OutputEncoding = new UTF8Encoding(false);
             try
             {
+                InitializeCatalog();
                 if (args.Length == 1 && args[0] == "catalog")
                     return Catalog();
                 if (args.Length == 2 && args[0] == "inspect")
@@ -75,6 +101,8 @@ namespace KotoBridge.GARbroHost
                 provider = "GARbro",
                 provider_version = typeof(FormatCatalog).Assembly.GetName().Version.ToString(),
                 archive_format_count = formats.Length,
+                title_scheme_database_loaded = File.Exists(Path.Combine(FormatCatalog.Instance.DataDirectory, "Formats.dat")),
+                scheme_load_warning = _schemeLoadWarning,
                 formats
             });
             return 0;
@@ -121,6 +149,7 @@ namespace KotoBridge.GARbroHost
                 {
                     success = true,
                     archive = fullPath,
+                    scheme_load_warning = _schemeLoadWarning,
                     format = new
                     {
                         tag = archive.Tag,
