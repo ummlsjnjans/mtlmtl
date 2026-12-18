@@ -539,15 +539,12 @@ class EncryptedMalieArchive:
         if not source.is_file() or source.is_symlink():
             raise MalieArchiveError("An encrypted Malie archive must be a regular, non-linked file.")
         file_size = source.stat().st_size
-        if (
-            file_size < 16 or file_size > MAX_ARCHIVE_BYTES
-            or file_size % 16 or file_size % profile.alignment
-        ):
-            raise MalieArchiveError(
-                "The encrypted Malie archive size is outside the supported range or is not aligned to the profile's block/data alignment."
-            )
         if profile.alignment < 1024 or profile.alignment & (profile.alignment - 1) or profile.alignment % 1024:
             raise MalieArchiveError("The selected Malie profile has an invalid data alignment.")
+        if file_size < 16 or file_size > MAX_ARCHIVE_BYTES or file_size % 16:
+            raise MalieArchiveError(
+                "The encrypted Malie archive size is outside the supported range or is not 16-byte block aligned."
+            )
         if len(profile.key) != 52 or any(value < 0 or value > 0xFFFFFFFF for value in profile.key):
             raise MalieArchiveError("The selected Malie Camellia profile has an invalid expanded key.")
 
