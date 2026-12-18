@@ -49,6 +49,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
 | Whale | `.txt` |
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
+| Malie System | loose EXEC VM scripts; dialogue, names and choices |
 
 KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
@@ -67,11 +68,13 @@ A format being recognized does not mean every title built with it is supported w
 
 The upstream project used as a source reference is [VNTextPatch-net8](https://github.com/rafael-vasconcellos/VNTextPatch-net8). Its parsers were integrated into KotoBridge's EngineCore; KotoBridge does not run its CLI or require its release downloads. KotoBridge's GUI, translation services, JSONL project bridge, app packaging, and safe delta patch installer are maintained here.
 
-## Malie System investigation
+## Malie System
 
-KotoBridge identifies Malie System executables using static PE inspection only; it does not run the game executable. The supplied `malie.exe` was identified as 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests the target is *Kami no Yu*.
+KotoBridge now has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the same self-contained Windows engine host. It extracts dialogue, speaker names, character names and choices from loose EXEC files, then reinserts reviewed translations through the native VM writer. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. No separate Malie editor/runtime is required.
 
-**Malie extraction and patch writing are not enabled yet.** The game's `data` folder and actual LIB/LIBP/LIBU/EXEC resources were not included with the supplied executable/screenshot. The exact archive profile and string layout must pass an extraction → reinsertion → copied-game validation round trip before patch export can be enabled. See [the Malie investigation notes](docs/malie-kaminoyu.md).
+The Malie host refuses to extract a file unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The original game files are never modified during extraction or patch creation.
+
+**Current boundary:** this first adapter handles loose EXEC resources only. It does not yet unpack plain LIB/LIBU archives or decrypt/rebuild encrypted LIBP archives. Archive-only games receive an explicit error rather than a guessed patch. The supplied `malie.exe` is 32-bit PE32, imports `kDays.dll`, and contains a `Malie System` marker. The surrounding folder name `Kaminoyu` suggests *Kami no Yu*, but we still have not validated this exact game's `data` / EXEC resources or tested a translated build in-game. See [the Malie implementation notes](docs/malie-kaminoyu.md).
 
 ## Translation providers
 
