@@ -8,6 +8,7 @@ import pytest
 
 from kotobridge.engines.xp3 import XP3_MAGIC, Xp3Archive, Xp3ArchiveError
 from kotobridge.engines.kag import KagAdapter
+from kotobridge.engines import detect_engine
 
 
 def build_xp3(
@@ -138,6 +139,8 @@ def test_kag_adapter_extracts_and_patches_ks_entries_inside_xp3(tmp_path: Path):
     original_archive = archive_path.read_bytes()
 
     assert KagAdapter.detect(root)
+    detected = detect_engine(root)
+    assert isinstance(detected, KagAdapter)
     adapter = KagAdapter()
     entries = adapter.extract(root)
     assert len(entries) == 1
