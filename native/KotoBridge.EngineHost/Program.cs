@@ -80,6 +80,12 @@ internal static class Program
                 return 0;
             }
 
+            if (args.Length == 3 && args[0] == "malie-extract")
+                return MalieVmProtocol.Extract(args[1], args[2]);
+
+            if (args.Length == 4 && args[0] == "malie-insert")
+                return MalieVmProtocol.Insert(args[1], args[2], args[3]);
+
             if (args.Length == 4 && args[0] == "extract")
             {
                 string root = Path.GetFullPath(args[1]);
@@ -98,7 +104,7 @@ internal static class Program
                 return Insert(root, scriptRoot, outputRoot, definition, manifestPath);
             }
 
-            WriteJson(new { success = false, error = "Expected catalog, extract <game-folder> <text-folder> <engine-id>, or insert <game-folder> <text-folder> <output-folder> <engine-id> <manifest.json>." });
+            WriteJson(new { success = false, error = "Expected catalog, malie-extract <EXEC> <rows.jsonl>, malie-insert <EXEC> <rows.jsonl> <output.EXEC>, extract <game-folder> <text-folder> <engine-id>, or insert <game-folder> <text-folder> <output-folder> <engine-id> <manifest.json>." });
             return 2;
         }
         catch (Exception ex)
