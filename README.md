@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.3. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.4. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -49,7 +49,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
 | Whale | `.txt` |
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
-| Malie System | loose EXEC and EXEC entries inside unencrypted LIB/LIBU archives; dialogue, narration, names, choices and available speaker/chapter context |
+| Malie System | loose EXEC and EXEC entries inside unencrypted LIB/LIBU archives; checks generic `.bin`, `.pak`, `.arc`, `.pac` and `.pck` candidates by signature; dialogue, narration, names, choices and available speaker/chapter context |
 
 KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
@@ -65,7 +65,7 @@ The engine table describes built-in parser integration. It does not claim that e
 
 | Engine / adapter | Current boundary |
 |---|---|
-| Malie System | Loose EXEC and EXEC in unencrypted LIB/LIBU are supported. Encrypted LIBP and opaque encrypted archives using generic names such as `.dat` are not supported yet. |
+| Malie System | Loose EXEC and EXEC in unencrypted LIB/LIBU are supported. Plain LIB/LIBU signatures are also checked under generic `.bin`, `.pak`, `.arc`, `.pac` and `.pck` names. Encrypted LIBP and opaque encrypted archives remain unsupported. |
 | KiriKiri / KAG | Loose `.ks`, `.soc`, and TJS script parsing is built in. XP3 archive extraction/repacking and game-specific scrambling/encryption are not included. |
 | TyranoScript | The separate project adapter handles loose `data/scenario/*.ks` files. Packed `app.asar` projects are not supported by that adapter. |
 | Ren'Py | Loose `.rpy` source and available extracted string tables are supported. Compiled-only `.rpyc` decompilation and `.rpa` archive rebuilding are not included. |
