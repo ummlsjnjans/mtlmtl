@@ -48,14 +48,15 @@ jobs:
       - name: Install Python app and build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e . pytest pyinstaller maturin
-      - name: Build the in-process Rust archive extension
+          python -m pip install -e . pytest pyinstaller
+      - name: Build and stage the in-process Rust archive extension
         shell: pwsh
         run: |
-          python -m maturin build --release --manifest-path native/kotobridge-archive/Cargo.toml --interpreter python --out build/archive-wheels
-          $wheel = Get-ChildItem build/archive-wheels/*.whl | Select-Object -First 1
-          if ($null -eq $wheel) { throw "Maturin did not produce the KotoBridge archive extension wheel." }
-          python -m pip install --force-reinstall $wheel.FullName
+          $env:PYO3_PYTHON = (Get-Command python).Source
+          cargo build --release --manifest-path native/kotobridge-archive/Cargo.toml
+          $extension = "native/kotobridge-archive/target/release/_archive_native.dll"
+          if (-not (Test-Path $extension)) { throw "Cargo did not produce the KotoBridge Rust archive extension: $extension" }
+          Copy-Item $extension src/kotobridge/_archive_native.pyd -Force
           python -c "from kotobridge import _archive_native; print('Rust archive core:', _archive_native.IMPLEMENTATION)"
       - name: Verify in-process Rust ZIP open and extraction
         shell: pwsh
@@ -108,7 +109,7 @@ jobs:
           $env:KOTOBRIDGE_REQUIRE_RUST_ARCHIVE = "1"
           python -m pytest -q
       - name: Build KotoBridge desktop app
-        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --hidden-import kotobridge._archive_native --collect-all keyring --add-data "src/kotobridge/data;kotobridge/data" src/kotobridge/__main__.py
+        run: pyinstaller --noconfirm --clean --windowed --name KotoBridge --paths src --hidden-import kotobridge._archive_native --add-binary "src/kotobridge/_archive_native.pyd;kotobridge" --collect-all keyring --add-data "src/kotobridge/data;kotobridge/data" src/kotobridge/__main__.py
       - name: Bundle native engine runtime inside the app
         shell: pwsh
         run: |
