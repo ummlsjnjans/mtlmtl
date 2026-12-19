@@ -86,3 +86,20 @@ def test_windows_ci_builds_and_loads_the_rust_extension():
     if os.environ.get("KOTOBRIDGE_REQUIRE_RUST_ARCHIVE") == "1":
         assert archive_core.native_accelerator_available()
         assert archive_core._archive_native.IMPLEMENTATION == "Rust / in-process"
+
+
+
+def test_archive_core_rejects_symlinked_output_directory(tmp_path: Path):
+    archive = make_zip(tmp_path / "game.zip", {"script.ks": b"*start\\nhello"})
+    real_output = tmp_path / "real-output"
+    real_output.mkdir()
+    linked_output = tmp_path / "linked-output"
+    try:
+        linked_output.symlink_to(real_output, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are unavailable on this runner.")
+
+    with pytest.raises(archive_core.ArchiveCoreError, match="symbolic link"):
+        archive_core.extract_selected(archive, linked_output, ["script.ks"])
+
+    assert list(real_output.iterdir()) == []

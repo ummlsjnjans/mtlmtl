@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2 — Extraction destination safety
+
+- Reject symbolic-link extraction destinations before resolving/canonicalizing output paths. Apply the same destination check before dispatching to ZIP, XP3, or Malie providers.
+- Add a regression test proving selected ZIP extraction cannot write through a symlinked destination directory.
+
 ## 0.4.1 — Malie VM read-boundary hardening
 
 - Restrict Malie VM string-pointer resolution to the declared VM_DATA region. Invalid pointers and missing UTF-16 terminators now fail with a bounded diagnostic instead of scanning into VM_CODE or trailing tables.

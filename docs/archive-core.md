@@ -18,7 +18,7 @@ The Rust module currently accelerates ZIP/ZIP64 only. Existing KotoBridge reader
 - Unknown archive formats are rejected with their first header bytes; a filename extension by itself never establishes a format.
 - Archive entry paths are validated before extraction. Absolute paths, drive prefixes, traversal components, duplicate case-insensitive paths, and symbolic-link traversal are rejected.
 - Entry listing and extraction have explicit entry-count and expanded-size limits.
-- Extraction writes only selected entries to a new or empty destination. Original archive files are not modified.
+- Extraction writes only selected entries to a new or empty destination. The destination is checked for a symbolic link before path canonicalization, and original archive files are not modified.
 - A reader being available does not automatically enable rebuilding. Writers remain format-specific and must pass extraction/rebuild/reopen checks before patch export is enabled.
 
 ## Adding a provider
