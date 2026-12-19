@@ -100,7 +100,7 @@ def _validate_locator(entry: TranslationEntry) -> tuple[str, str, str | None, st
         resource_path, inner_path = locator[1], None
         kind, index = locator[2], locator[3]
         tag = locator[4] if len(locator) > 4 else None
-    elif locator[0] in ("malie-vm-archive", "malie-vm-native-archive", "malie-vm-native-archive"):
+    elif locator[0] in ("malie-vm-archive", "malie-vm-garbro-archive", "malie-vm-native-archive"):
         if len(locator) < 5:
             raise ValueError(f"Invalid archived Malie EXEC locator for {entry.file}.")
         resource_path, inner_path = locator[1], locator[2]
@@ -689,7 +689,7 @@ class MalieAdapter(EngineAdapter):
             if found:
                 archived_execs.extend(found)
             else:
-                garbro_candidate_paths.append(relative)
+                archive_candidate_paths.append(relative)
 
         if not loose_execs and not archived_execs:
             opaque_candidates = (
@@ -743,16 +743,16 @@ class MalieAdapter(EngineAdapter):
 
             archive_resources = self._internal_archive_exec_resources(
                 game_root,
-                garbro_candidate_paths,
+                archive_candidate_paths,
                 {relative for relative, _archive, _names in archived_execs},
                 workspace,
-                garbro_scan_details,
+                archive_scan_details,
             )
-            for archive_relative, internal_path, source_exec, format_tag, is_named in garbro_resources:
+            for archive_relative, internal_path, source_exec, format_tag, is_named in archive_resources:
                 try:
                     parsed = self._parse_exec_to_entries(
                         source_exec, archive_relative,
-                        ["malie-vm-archive-archive", archive_relative, internal_path],
+                        ["malie-vm-native-archive", archive_relative, internal_path],
                         exec_context=f"KotoBridge {format_tag} archive entry: {internal_path}",
                         workspace=workspace, file_index=file_index,
                     )
@@ -764,14 +764,14 @@ class MalieAdapter(EngineAdapter):
                             "but the Malie VM parser found no translatable rows."
                         )
                     else:
-                        garbro_scan_details.append(
+                        archive_scan_details.append(
                             f"{archive_relative}::{internal_path}: the opaque entry was not accepted as a Malie EXEC."
                         )
                 except Exception as exc:
                     if is_named:
                         failures.append(f"{archive_relative}::{internal_path}: {exc}")
                     else:
-                        garbro_scan_details.append(
+                        archive_scan_details.append(
                             f"{archive_relative}::{internal_path}: opaque entry rejected by the Malie VM parser "
                             f"({' '.join(str(exc).split())[:180]})."
                         )
@@ -813,8 +813,8 @@ class MalieAdapter(EngineAdapter):
                     if profile_scan_details else ""
                 )
                 + (
-                    "KotoBridge in-process archive checks:\n" + "\n".join(f"  - {item}" for item in garbro_scan_details) + "\n\n"
-                    if garbro_scan_details else ""
+                    "KotoBridge in-process archive checks:\n" + "\n".join(f"  - {item}" for item in archive_scan_details) + "\n\n"
+                    if archive_scan_details else ""
                 )
                 + (
                     "Small raw-EXEC content probe:\n" + "\n".join(f"  - {item}" for item in raw_exec_probe_details) + "\n\n"
@@ -872,7 +872,7 @@ class MalieAdapter(EngineAdapter):
             item = (entry, kind, index, tag)
             if locator_type == "malie-vm":
                 loose_groups.setdefault(resource_path, []).append(item)
-            elif locator_type == "malie-vm-garbro-archive":
+            elif locator_type in ("malie-vm-garbro-archive", "malie-vm-native-archive"):
                 raise ValueError(
                     "This translation came from an archive format without a validated KotoBridge writer. KotoBridge does not yet have "
                     "a validated writer for that archive format. Project creation and script extraction are "
