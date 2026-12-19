@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
@@ -259,6 +258,94 @@ def _write_selected(
     }
 
 
+def _extract_zip_stdlib(
+    path: Path,
+    output_root: Path,
+    entry_names: list[str] | tuple[str, ...],
+) -> dict[str, Any]:
+    """Stream selected ZIP members to disk without loading whole files into memory."""
+    if not entry_names:
+        raise ArchiveCoreError("Select at least one archive entry to extract.")
+    normalized = [_safe_entry_name(name) for name in entry_names]
+    keys = [name.casefold() for name in normalized]
+    if len(set(keys)) != len(keys):
+        raise ArchiveCoreError("The selected list contains duplicate archive entry names.")
+
+    written: list[dict[str, Any]] = []
+    created_paths: list[Path] = []
+    total_bytes = 0
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ENTRIES:
+                raise ArchiveCoreError(f"ZIP archive exceeds the {MAX_ENTRIES:,}-entry safety limit.")
+            by_name: dict[str, zipfile.ZipInfo] = {}
+            for info in infos:
+                if info.is_dir():
+                    continue
+                name = _safe_entry_name(info.filename)
+                key = name.casefold()
+                if key in by_name:
+                    raise ArchiveCoreError(f"ZIP archive contains a duplicate entry path: {name}.")
+                by_name[key] = info
+
+            missing = [name for name, key in zip(normalized, keys) if key not in by_name]
+            if missing:
+                raise ArchiveCoreError(
+                    "Selected ZIP entries were not found: " + ", ".join(missing[:20])
+                )
+
+            for name, key in zip(normalized, keys):
+                info = by_name[key]
+                if info.file_size < 0 or info.file_size > MAX_ENTRY_BYTES:
+                    raise ArchiveCoreError(f"ZIP entry exceeds the 1-GiB extraction limit: {name}")
+
+                destination = output_root.joinpath(*PurePosixPath(name).parts)
+                current = output_root
+                for part in PurePosixPath(name).parts[:-1]:
+                    current = current / part
+                    if current.exists():
+                        if current.is_symlink() or not current.is_dir():
+                            raise ArchiveCoreError(f"Extraction path traverses an unsafe directory: {name}")
+                    else:
+                        current.mkdir()
+                if destination.exists() or destination.is_symlink():
+                    raise ArchiveCoreError(f"Extraction destination already exists: {name}")
+
+                bytes_written = 0
+                with archive.open(info, "r") as source, destination.open("xb") as target:
+                    created_paths.append(destination)
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        bytes_written += len(chunk)
+                        total_bytes += len(chunk)
+                        if bytes_written > MAX_ENTRY_BYTES or total_bytes > MAX_TOTAL_BYTES:
+                            raise ArchiveCoreError("ZIP extraction exceeded the configured expanded-size limits.")
+                        target.write(chunk)
+                if bytes_written != info.file_size:
+                    raise ArchiveCoreError(f"Extracted size did not match the ZIP directory for {name}.")
+                written.append({"name": name, "output": name, "bytes": bytes_written})
+    except Exception:
+        for created in reversed(created_paths):
+            try:
+                created.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+    return {
+        "success": True,
+        "provider": "KotoBridge ArchiveCore (Python fallback)",
+        "operation": "extract-selected",
+        "files_extracted": len(written),
+        "total_bytes": total_bytes,
+        "output_folder": str(output_root),
+        "files": written,
+    }
+
+
 def extract_selected(
     archive_path: Path | str,
     output_folder: Path | str,
@@ -266,39 +353,37 @@ def extract_selected(
 ) -> dict[str, Any]:
     """Extract only selected entries in-process; never launches another program."""
     path = _regular_archive(archive_path)
-    output = _prepare_output(Path(output_folder))
-    report = inspect_archive(path)
-    tag = report["format"]["tag"]
+    output = Path(output_folder).expanduser().resolve()
+    try:
+        with path.open("rb") as stream:
+            signature = stream.read(16)
+    except OSError as exc:
+        raise ArchiveCoreError(f"Could not read archive header: {exc}") from exc
 
-    if tag == "ZIP":
+    # Dispatch from the actual header, not the extension, and avoid constructing
+    # a full entry listing before selective extraction.
+    if _zip_signature(path):
         if _archive_native is not None:
             try:
                 return _archive_native.extract_zip(str(path), str(output), list(entry_names))
             except Exception as exc:
                 raise ArchiveCoreError(f"Native ZIP extraction failed: {exc}") from exc
+        output = _prepare_output(output)
+        return _extract_zip_stdlib(path, output, list(entry_names))
 
-        def read_zip(name: str) -> bytes:
-            try:
-                with zipfile.ZipFile(path, "r") as archive:
-                    with archive.open(name, "r") as stream:
-                        data = stream.read(MAX_ENTRY_BYTES + 1)
-            except (OSError, KeyError, zipfile.BadZipFile, RuntimeError) as exc:
-                raise ArchiveCoreError(str(exc)) from exc
-            if len(data) > MAX_ENTRY_BYTES:
-                raise ArchiveCoreError("ZIP entry exceeds the 1-GiB safety limit.")
-            return data
-
-        return _write_selected(output, list(entry_names), read_zip)
-
-    if tag == "XP3":
+    output = _prepare_output(output)
+    if signature.startswith(XP3_MAGIC):
         archive = Xp3Archive.open(path)
         return _write_selected(output, list(entry_names), archive.read_entry)
 
-    if tag in ("LIB", "LIBU"):
+    if signature.startswith((b"LIB\\0", b"LIBU")):
         archive = MalieArchive.open(path)
         return _write_selected(output, list(entry_names), archive.read_entry)
 
-    raise ArchiveCoreError(f"No extraction provider is registered for {tag}.")
+    raise ArchiveCoreError(
+        "No extraction provider is registered for this archive. "
+        f"First 16 bytes: {signature.hex(' ') or '(empty)'}."
+    )
 
 
 def archive_catalog() -> dict[str, Any]:
