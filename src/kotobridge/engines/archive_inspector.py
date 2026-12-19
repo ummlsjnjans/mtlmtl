@@ -84,19 +84,19 @@ _EXTENSION_HINTS: dict[str, tuple[str, str]] = {
     ".pfs": ("Artemis PFS", "Artemis"),
     ".lib": ("Malie LIB/LIBP family", "Malie (candidate only)"),
     ".sdp": ("Malie LIB/SDP family", "Malie (candidate only)"),
-    ".arc": ("Multiple GARbro ARC handlers", "Ambiguous"),
-    ".pak": ("Multiple GARbro PAK handlers", "Ambiguous"),
-    ".dat": ("Multiple GARbro DAT handlers", "Ambiguous"),
+    ".arc": ("Multiple known ARC families (research index)", "Ambiguous"),
+    ".pak": ("Multiple known PAK families (research index)", "Ambiguous"),
+    ".dat": ("Multiple known DAT families (research index)", "Ambiguous"),
 }
 
 
 def load_source_inventory() -> tuple[dict[str, str], ...]:
-    """Load the GARbro-derived format research index; this is metadata only, not runtime code."""
-    resource = files("kotobridge").joinpath("data").joinpath("garbro_archive_sources.json")
+    """Load the upstream archive-format research index; metadata only, not runtime code."""
+    resource = files("kotobridge").joinpath("data").joinpath("archive_format_research.json")
     payload = json.loads(resource.read_text(encoding="utf-8"))
     handlers = payload.get("handlers")
     if not isinstance(handlers, list):
-        raise ValueError("The bundled GARbro source inventory is malformed.")
+        raise ValueError("The bundled archive-format research index is malformed.")
     valid: list[dict[str, str]] = []
     for item in handlers:
         if not isinstance(item, dict):
@@ -149,7 +149,7 @@ def identify_archive_candidate(path: Path, *, relative_path: str | None = None) 
             format_name=format_name,
             engine_family=engine,
             confidence="Extension candidate only",
-            evidence=f"Filename extension {source.suffix.casefold()} is used by one or more GARbro handlers; no indexed signature matched.",
+            evidence=f"Filename extension {source.suffix.casefold()} is listed in the archive-format research index; no indexed signature matched.",
         )
     return None
 
