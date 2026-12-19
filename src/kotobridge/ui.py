@@ -21,8 +21,8 @@ from kotobridge.engines import detect_engine
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
 from kotobridge.engines.archive_inspector import scan_folder as scan_archive_folder
 from kotobridge.engines.archive_inspector import load_source_inventory
-from kotobridge.garbro import inspect_archive as inspect_garbro_archive
-from kotobridge.garbro import extract_selected as extract_garbro_entries
+from kotobridge.archive_core import inspect_archive as inspect_native_archive
+from kotobridge.archive_core import extract_selected as extract_native_entries
 from kotobridge.patch_installer import apply_game_patch_zip as apply_installable_patch
 from kotobridge.providers import ArgosTranslator, DeepLTranslator
 from kotobridge.translation import TranslationService
@@ -70,7 +70,7 @@ class ArchiveScanWorker(QRunnable):
             self.signals.failed.emit(str(exc))
 
 
-class GarbroInspectWorker(QRunnable):
+class ArchiveInspectWorker(QRunnable):
     def __init__(self, archive_path: Path):
         super().__init__()
         self.archive_path = archive_path
@@ -78,12 +78,12 @@ class GarbroInspectWorker(QRunnable):
 
     def run(self):
         try:
-            self.signals.finished.emit(inspect_garbro_archive(self.archive_path))
+            self.signals.finished.emit(inspect_native_archive(self.archive_path))
         except Exception as exc:
             self.signals.failed.emit(str(exc))
 
 
-class GarbroExtractWorker(QRunnable):
+class ArchiveExtractWorker(QRunnable):
     def __init__(self, archive_path: Path, output_path: Path, entry_names: list[str]):
         super().__init__()
         self.archive_path = archive_path
@@ -94,7 +94,7 @@ class GarbroExtractWorker(QRunnable):
     def run(self):
         try:
             self.signals.finished.emit(
-                extract_garbro_entries(self.archive_path, self.output_path, self.entry_names)
+                extract_native_entries(self.archive_path, self.output_path, self.entry_names)
             )
         except Exception as exc:
             self.signals.failed.emit(str(exc))
@@ -688,7 +688,7 @@ class MainWindow(QMainWindow):
             return
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("GARbro Archive Inspector")
+        dialog.setWindowTitle("KotoBridge Archive Explorer")
         dialog.setMinimumSize(900, 560)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -705,8 +705,8 @@ class MainWindow(QMainWindow):
 
         description = QLabel(
             "This folder scan reads filenames, file sizes, and at most the first 64 bytes "
-            "of each regular file. Double-click a candidate to open it with GARbro's real "
-            "archive readers, or use More > Browse archive contents to choose an archive."
+            "of each regular file. Double-click a candidate to open it with KotoBridge's in-process "
+            "KotoBridge's built-in readers, or use More > Browse archive contents to choose an archive."
         )
         description.setObjectName("dialogNote")
         description.setWordWrap(True)
@@ -795,7 +795,7 @@ class MainWindow(QMainWindow):
         catalog_note.setObjectName("dialogNote")
         catalog_note.setWordWrap(True)
         catalog_layout.addWidget(catalog_note)
-        tabs.addTab(catalog_page, "GARbro source inventory")
+        tabs.addTab(catalog_page, "Format research references")
         layout.addWidget(tabs, 1)
 
         footer = QLabel(
@@ -819,7 +819,7 @@ class MainWindow(QMainWindow):
             summary.setText(
                 f"Scanned {report.files_scanned:,} files · "
                 f"{len(report.candidates):,} archive candidates · "
-                f"{report.source_module_count:,} GARbro ArcFormats source modules indexed"
+                f"{report.source_module_count:,} upstream archive-format reference modules indexed"
                 + (" · file limit reached" if report.limit_reached else "")
             )
             table.setRowCount(len(report.candidates))
@@ -840,7 +840,7 @@ class MainWindow(QMainWindow):
                 summary.setText(
                     f"Scanned {report.files_scanned:,} files · no indexed signature or "
                     "known archive-extension candidates found · "
-                    f"{report.source_module_count:,} GARbro source modules indexed"
+                    f"{report.source_module_count:,} archive-format reference modules indexed"
                 )
             if self._archive_scan_worker is worker:
                 self._archive_scan_worker = None
@@ -859,7 +859,7 @@ class MainWindow(QMainWindow):
         if archive_path is None:
             selected, _ = QFileDialog.getOpenFileName(
                 self,
-                "Open archive with GARbro",
+                "Open archive with KotoBridge",
                 str(Path.home()),
                 "All files (*.*)",
             )
@@ -869,7 +869,7 @@ class MainWindow(QMainWindow):
 
         archive_path = Path(archive_path)
         dialog = QDialog(self)
-        dialog.setWindowTitle("Browse archive · GARbro")
+        dialog.setWindowTitle("Browse archive · KotoBridge")
         dialog.setMinimumSize(920, 610)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -884,7 +884,7 @@ class MainWindow(QMainWindow):
         location.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(location)
 
-        summary = QLabel("Opening archive with GARbro…")
+        summary = QLabel("Opening archive with KotoBridge ArchiveCore…")
         summary.setObjectName("muted")
         layout.addWidget(summary)
 
@@ -908,7 +908,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(table, 1)
 
         note = QLabel(
-            "GARbro opens the archive and reads its internal directory. Select only the files "
+            "KotoBridge opens supported archive formats in-process and reads the internal directory. Select only the files "
             "you need; extraction is streamed and leaves the original archive unchanged. "
             "Writer support depends on the individual format."
         )
@@ -993,7 +993,7 @@ class MainWindow(QMainWindow):
             extract_button.setEnabled(False)
             select_scripts_button.setEnabled(False)
             summary.setText(f"Extracting {len(names):,} selected files…")
-            worker = GarbroExtractWorker(archive_path, output_path, names)
+            worker = ArchiveExtractWorker(archive_path, output_path, names)
             state["worker"] = worker
 
             def extracted(result):
@@ -1017,7 +1017,7 @@ class MainWindow(QMainWindow):
                 summary.setText(f"Extraction failed: {message}")
                 extract_button.setEnabled(True)
                 select_scripts_button.setEnabled(True)
-                QMessageBox.warning(dialog, "GARbro extraction failed", message)
+                QMessageBox.warning(dialog, "Archive extraction failed", message)
                 state["worker"] = None
 
             worker.signals.finished.connect(extracted)
@@ -1027,14 +1027,14 @@ class MainWindow(QMainWindow):
         select_scripts_button.clicked.connect(select_likely_scripts)
         extract_button.clicked.connect(extract_selected)
 
-        worker = GarbroInspectWorker(archive_path)
+        worker = ArchiveInspectWorker(archive_path)
         state["worker"] = worker
 
         def inspected(report):
             archive_format = report.get("format", {})
             state["entries"] = report.get("entries", [])
             state["can_write"] = bool(archive_format.get("can_write"))
-            writer_text = "rebuild supported by GARbro" if state["can_write"] else "read-only in GARbro"
+            writer_text = "a KotoBridge writer exists" if state["can_write"] else "reader only; no KotoBridge writer"
             summary.setText(
                 f"{archive_format.get('tag', 'Unknown')} · "
                 f"{report.get('entry_count', 0):,} internal files · {writer_text}"
@@ -1058,7 +1058,7 @@ class MainWindow(QMainWindow):
                 state["worker"] = None
 
         def inspect_failed(message):
-            summary.setText(f"GARbro could not open this archive: {message}")
+            summary.setText(f"KotoBridge ArchiveCore could not open this archive: {message}")
             if state["worker"] is worker:
                 state["worker"] = None
 
