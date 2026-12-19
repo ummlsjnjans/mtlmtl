@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — In-process ArchiveCore
+
+- Replaced the external GARbro helper/runtime with KotoBridge's own in-process ArchiveCore registry. No second archive application or console helper is bundled or launched.
+- Added a Rust/PyO3 ZIP/ZIP64 reader for validated directory listing and selected-entry extraction, with entry-count, size, path-traversal, and extraction-boundary checks.
+- Routed the archive explorer and Malie archive fallback through ArchiveCore. Reused KotoBridge's existing XP3 and Malie LIB/LIBU readers rather than wrapping them in another process.
+- Kept upstream format research as metadata-only reference information. Unknown formats are reported rather than inferred from ambiguous extensions such as .dat, .arc, and .pak.
+- Added regression tests for ZIP extraction, path safety, duplicate entries, Malie archive routing, and no-writer export refusal.
+- The Malie VM parser's compatibility with additional game-specific EXEC layouts remains a separate validation task; the existing supported VM parser is still the authority.
+
 ## 0.3.17 — Malie diagnostics and hidden archive runtime
 
 - Replaced generic Malie VM parser exceptions with precise table, offset, and invalid-marker diagnostics. Unsupported EXEC variants are now distinguishable from unreadable archive entries.
