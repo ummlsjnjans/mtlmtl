@@ -1,13 +1,8 @@
-# GARbro source inventory attribution
+# Archive format research attribution
 
-KotoBridge's Archive Inspector includes a metadata inventory derived from
-morkt/GARbro, a visual-novel resource browser licensed under the MIT License.
+KotoBridge's archive format research index includes source-module names, source URLs, and selected signature labels transcribed from the MIT-licensed morkt/GARbro project.
 
-The bundled JSON lists compiled Arc*-named source-module paths from
-ArcFormats/ArcFormats.csproj and upstream source URLs. A small set of archive
-signature byte sequences and descriptive format labels are transcribed from
-the corresponding upstream reader declarations. This feature does not include
-GARbro's archive-reader implementation or execute GARbro.
+This research data is metadata only. KotoBridge does not bundle or invoke GARbro's archive-reader implementation, desktop application, or helper executable. Runtime readers are independently implemented and maintained in KotoBridge ArchiveCore.
 
 Upstream project: https://github.com/morkt/GARbro
 

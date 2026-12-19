@@ -15,19 +15,19 @@ def _inspection(root: Path):
         confidence="very-high",
         executable=str(root / "malie.exe"),
         has_data_directory=True,
-        data_archives=["data/packed.bin"],
-        resource_candidates=["data/packed.bin"],
+        data_archives=["data/packed.zip"],
+        resource_candidates=["data/packed.zip"],
         loose_exec_files=[],
         malie_support_files=[],
         notes=[],
     )
 
 
-def test_create_project_uses_garbro_for_malie_archive_exec(tmp_path: Path, monkeypatch):
+def test_create_project_uses_in_process_archive_core_for_malie_exec(tmp_path: Path, monkeypatch):
     root = tmp_path / "MalieGame"
     (root / "data").mkdir(parents=True)
     (root / "malie.exe").write_bytes(b"synthetic executable fixture")
-    (root / "data" / "packed.bin").write_bytes(b"archive fixture")
+    (root / "data" / "packed.zip").write_bytes(b"archive fixture")
     exec_bytes = b"validated synthetic Malie EXEC"
 
     monkeypatch.setattr(
@@ -46,28 +46,29 @@ def test_create_project_uses_garbro_for_malie_archive_exec(tmp_path: Path, monke
     )
 
     def inspect_archive(path: Path):
-        assert path == root / "data" / "packed.bin"
+        assert path == root / "data" / "packed.zip"
         return {
             "success": True,
-            "format": {"tag": "SyntheticArchive", "can_write": False},
+            "provider": "KotoBridge ArchiveCore",
+            "format": {"tag": "ZIP", "can_write": False},
             "entry_count": 1,
-            "entries": [{"name": "scripts/EXEC.DAT", "size": len(exec_bytes)}],
+            "entries": [{"name": "system/exec.dat", "size": len(exec_bytes)}],
         }
 
     def extract_selected(path: Path, output: Path, names: list[str]):
-        assert path == root / "data" / "packed.bin"
-        assert names == ["scripts/EXEC.DAT"]
-        target = output / "scripts" / "EXEC.DAT"
+        assert path == root / "data" / "packed.zip"
+        assert names == ["system/exec.dat"]
+        target = output / "system" / "exec.dat"
         target.parent.mkdir(parents=True)
         target.write_bytes(exec_bytes)
         return {
             "success": True,
             "files_extracted": 1,
-            "files": [{"name": "scripts/EXEC.DAT", "output": "scripts/EXEC.DAT"}],
+            "files": [{"name": "system/exec.dat", "output": "system/exec.dat"}],
         }
 
-    monkeypatch.setattr("kotobridge.engines.malie.garbro.inspect_archive", inspect_archive)
-    monkeypatch.setattr("kotobridge.engines.malie.garbro.extract_selected", extract_selected)
+    monkeypatch.setattr("kotobridge.engines.malie.archive_core.inspect_archive", inspect_archive)
+    monkeypatch.setattr("kotobridge.engines.malie.archive_core.extract_selected", extract_selected)
 
     def fake_engine_host(args: list[str], timeout: int = 1800):
         assert args[0] == "malie-extract"
@@ -85,27 +86,27 @@ def test_create_project_uses_garbro_for_malie_archive_exec(tmp_path: Path, monke
     assert project.engine_id == "malie"
     assert len(project.entries) == 1
     assert project.entries[0].source == "こんにちは"
-    assert project.entries[0].file == "data/packed.bin"
+    assert project.entries[0].file == "data/packed.zip"
     assert project.entries[0].locator == [
-        "malie-vm-garbro-archive",
-        "data/packed.bin",
-        "scripts/EXEC.DAT",
+        "malie-vm-native-archive",
+        "data/packed.zip",
+        "system/exec.dat",
         "dialogue",
         7,
     ]
-    assert "GARbro SyntheticArchive" in project.entries[0].context
+    assert "KotoBridge ZIP archive entry" in project.entries[0].context
 
 
-def test_garbro_only_malie_archive_is_not_exported_without_validated_writer(tmp_path: Path):
+def test_in_process_malie_archive_is_not_exported_without_a_validated_writer(tmp_path: Path):
     root = tmp_path / "MalieGame"
     root.mkdir()
     entry = TranslationEntry.build(
         "こんにちは",
-        "data/packed.bin",
+        "data/packed.zip",
         [
-            "malie-vm-garbro-archive",
-            "data/packed.bin",
-            "scripts/EXEC.DAT",
+            "malie-vm-native-archive",
+            "data/packed.zip",
+            "system/exec.dat",
             "dialogue",
             7,
         ],
@@ -116,6 +117,6 @@ def test_garbro_only_malie_archive_is_not_exported_without_validated_writer(tmp_
     try:
         MalieAdapter().export_patch_files(root, tmp_path / "stage", [entry], "EN-US")
     except ValueError as exc:
-        assert "does not yet have a validated writer" in str(exc)
+        assert "without a validated KotoBridge writer" in str(exc)
     else:
-        raise AssertionError("GARbro-only archive entries must not be silently exported.")
+        raise AssertionError("Archive-backed Malie entries must not be silently exported.")

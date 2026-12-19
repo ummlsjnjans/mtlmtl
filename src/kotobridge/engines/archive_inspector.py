@@ -41,10 +41,12 @@ class ArchiveScanReport:
     source_module_count: int
 
 
-# These are byte signatures checked directly against GARbro's upstream
-# ArchiveFormat implementations. A match is a format hint, not a successful
-# archive-open validation: full directory parsing is intentionally separate.
+# These are quick header signatures from KotoBridge's built-in readers and
+# format research. A match is only a format hint; full directory parsing is
+# performed by archive_core and is the authority on whether an archive opens.
 SIGNATURES: tuple[ArchiveSignature, ...] = (
+    ArchiveSignature("ZIP", "ZIP / ZIP64 archive", "General",
+                     bytes.fromhex("50 4B 03 04"), "KotoBridge ArchiveCore Rust ZIP reader"),
     ArchiveSignature("XP3", "KiriKiri XP3 archive", "KiriKiri",
                      bytes.fromhex("58 50 33 0D 0A 20 0A 1A 8B 67 01"),
                      "KiriKiri/ArcXP3.cs"),
@@ -72,6 +74,7 @@ SIGNATURES: tuple[ArchiveSignature, ...] = (
 # Extension-only matches are deliberately labelled candidates. Many extensions
 # (notably .dat, .arc and .pak) are shared by unrelated engines.
 _EXTENSION_HINTS: dict[str, tuple[str, str]] = {
+    ".zip": ("ZIP / ZIP64", "General"),
     ".xp3": ("KiriKiri XP3", "KiriKiri"),
     ".rpa": ("Ren'Py RPA", "RenPy"),
     ".ypf": ("YU-RIS YPF", "YuRis"),
@@ -81,19 +84,19 @@ _EXTENSION_HINTS: dict[str, tuple[str, str]] = {
     ".pfs": ("Artemis PFS", "Artemis"),
     ".lib": ("Malie LIB/LIBP family", "Malie (candidate only)"),
     ".sdp": ("Malie LIB/SDP family", "Malie (candidate only)"),
-    ".arc": ("Multiple GARbro ARC handlers", "Ambiguous"),
-    ".pak": ("Multiple GARbro PAK handlers", "Ambiguous"),
-    ".dat": ("Multiple GARbro DAT handlers", "Ambiguous"),
+    ".arc": ("Multiple known ARC families (research index)", "Ambiguous"),
+    ".pak": ("Multiple known PAK families (research index)", "Ambiguous"),
+    ".dat": ("Multiple known DAT families (research index)", "Ambiguous"),
 }
 
 
 def load_source_inventory() -> tuple[dict[str, str], ...]:
-    """Load the pinned GARbro ArcFormats source-module inventory."""
-    resource = files("kotobridge").joinpath("data").joinpath("garbro_archive_sources.json")
+    """Load the upstream archive-format research index; metadata only, not runtime code."""
+    resource = files("kotobridge").joinpath("data").joinpath("archive_format_research.json")
     payload = json.loads(resource.read_text(encoding="utf-8"))
     handlers = payload.get("handlers")
     if not isinstance(handlers, list):
-        raise ValueError("The bundled GARbro source inventory is malformed.")
+        raise ValueError("The bundled archive-format research index is malformed.")
     valid: list[dict[str, str]] = []
     for item in handlers:
         if not isinstance(item, dict):
@@ -146,7 +149,7 @@ def identify_archive_candidate(path: Path, *, relative_path: str | None = None) 
             format_name=format_name,
             engine_family=engine,
             confidence="Extension candidate only",
-            evidence=f"Filename extension {source.suffix.casefold()} is used by one or more GARbro handlers; no indexed signature matched.",
+            evidence=f"Filename extension {source.suffix.casefold()} is listed in the archive-format research index; no indexed signature matched.",
         )
     return None
 

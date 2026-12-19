@@ -98,7 +98,7 @@ def test_scan_folder_indexes_nested_relative_paths(tmp_path: Path):
     assert report.candidates[0].relative_path == "data/archives/script.rpa"
 
 
-def test_garbro_source_inventory_contains_upstream_module_links():
+def test_archive_format_research_index_contains_upstream_module_links():
     inventory = load_source_inventory()
 
     assert len(inventory) > 300
