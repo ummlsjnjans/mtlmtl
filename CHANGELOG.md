@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.16 — GARbro-backed Malie project creation
+
+- Connected the bundled GARbro archive readers to Malie project creation instead of limiting GARbro to manual archive browsing.
+- KotoBridge now tries its validated native Malie LIB/LIBU readers first, then uses GARbro to inspect other detected archive candidates and extract named EXEC entries.
+- When no named EXEC is present, only a bounded set of small `.dat`/`.bin`/`.exec` archive entries is probed; a candidate is accepted only when the built-in Malie VM parser returns translatable rows.
+- GARbro-only Malie archive entries are explicitly marked read-only until KotoBridge has a validated writer for their format. Existing native LIB/LIBU write-back remains unchanged.
+- Added a project-creation regression test for a Malie EXEC stored inside a GARbro-readable archive.
+
+
+
 ## 0.3.13 — Malie diagnostics scope and GARbro compatibility map
 
 - Clarified what encrypted-header misses, the standard LIBP marker check, and raw-EXEC size-limit skips do and do not establish.

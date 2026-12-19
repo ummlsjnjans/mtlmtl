@@ -6,12 +6,12 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.15. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.16. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
 - Detects known game layouts and script formats, and asks you to choose when file extensions are ambiguous.
-- Includes a GARbro-powered archive browser for opening supported archive formats, listing internal entries, filtering files, and extracting selected entries for KotoBridge's script parsers.
+- Uses GARbro's compiled archive readers in supported engine project flows as well as the archive browser. Malie project creation now checks GARbro-readable archives for EXEC resources and validates extracted content with the built-in Malie VM parser.
 - Extracts dialogue, narration, choices, character names, and selected UI strings into a searchable translation table.
 - Preserves source paths, stable entry identifiers, speaker context, placeholders, markup, and engine-specific serialization.
 - Translates in batches with nearby dialogue context, glossary/style notes, and local SQLite translation memory.
@@ -50,7 +50,7 @@ The parsers below are included in KotoBridge's native EngineCore library. The co
 | TmrHiroAdvSystem | `.srp`, selected `.txt` scripts |
 | Whale | `.txt` |
 | YU-RIS | indexed YU-RIS script folders using `yst_list.ybn` |
-| Malie System | loose EXEC, plain LIB/LIBU/SDP, and profile-validated encrypted LIBP/LIBU using Camellia or CFI; dialogue, narration, names, choices and available speaker/chapter context |
+| Malie System | loose EXEC, native plain/profile-encrypted LIB/LIBU, plus GARbro-readable archive entries when the built-in Malie VM parser validates them; dialogue, narration, names, choices and available speaker/chapter context |
 
 KotoBridge also has native adapters for RPG Maker MV/MZ JSON data, loose TyranoScript scenario files, loose and standard unencrypted XP3 KAG scripts, and CSV/JSON string tables. These formats share the same translation editor and patch installer.
 
@@ -85,7 +85,7 @@ The upstream project used as a source reference is [VNTextPatch-net8](https://gi
 
 ## Malie System
 
-KotoBridge has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the self-contained Windows engine host. It extracts dialogue, chapter/speaker context, character names and choices from loose EXEC files and EXEC entries inside plain or profile-encrypted LIB/LIBU containers. It recognises GARbro's `.sdp` alias for plain LIB archives. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. The native archive code supports Camellia and CFI block transforms; the built-in Kaminoyu Camellia profile is available, and other game-specific profiles can be supplied locally. No separate Malie editor/runtime is required.
+KotoBridge has a **built-in Malie VM EXEC parser and rebuilder** in `native/KotoBridge.EngineCore/Malie/MseLib`, compiled into the self-contained Windows engine host. It extracts dialogue, chapter/speaker context, character names and choices from loose EXEC files and EXEC entries inside plain or profile-encrypted LIB/LIBU containers. It recognises GARbro's `.sdp` alias for plain LIB archives. During Malie project creation, KotoBridge now also tries the bundled GARbro readers for archive candidates not handled by its native Malie readers. Named EXEC entries are preferred; only a small, size-limited set of opaque `.dat`/`.bin`/`.exec` entries is probed, and the Malie VM parser must return translatable rows before an entry is accepted. The parser is integrated from the MIT-licensed [MalieScriptEditor MSELib](https://github.com/Gertram/MalieScriptEditor), with attribution and license preserved in the source tree. The native archive code supports Camellia and CFI block transforms; the built-in Kaminoyu Camellia profile is available, and other game-specific profiles can be supplied locally. No separate Malie editor/runtime is required.
 
 When no named EXEC or readable archive is found, KotoBridge also tries up to eight small opaque `.dat`/`.bin`/`.exec` candidates (32 MiB per file; 64 MiB combined) as raw EXEC. If a game profile fails the encrypted LIBP/LIBU header check, KotoBridge also reports a read-only 16-byte fingerprint against the standard LIBP empty-root index marker at offset `0x10`. A candidate is accepted only if the built-in VM parser parses it, round-trips it byte-for-byte, and exports translatable rows. Large archives remain inventory-only. The Malie host refuses to extract an EXEC unless parsing it and saving it without changes produces byte-for-byte identical output. Reinserted EXEC files must also parse and save byte-identically before they are staged. The detector searches nested data folders with depth/file-count limits and does not follow symlinks. The archive readers validate names, duplicate paths, entry counts, offsets, nesting and file bounds. The plain archive writer rebuilds to a unique temporary file and validates it. The encrypted LIBP and LIBU writers update only affected encrypted metadata and append changed EXEC payloads while preserving original untouched payload ciphertext; each output is reopened and verified before staging. The original game files are not modified during extraction or patch creation.
 
@@ -113,7 +113,7 @@ KotoBridge now bundles an out-of-process GARbro archive host built from the pinn
 
 The folder **Inspect archive formats** view remains a lightweight metadata scanner. Double-click a candidate to open it with the real GARbro readers. The searchable source-module catalogue is an inventory of upstream code, not a count of active runtime readers.
 
-Extracted script files can be opened as a separate KotoBridge project when their script format is supported by an existing KotoBridge parser. Archive support and script-engine support are separate: GARbro supplies archive/resource readers; KotoBridge's own adapters parse dialogue and perform translation. This stage does not yet automatically route every archive-contained script into the editor or rebuild every translated archive.
+Archive support and script-engine support are separate: GARbro supplies archive/resource readers; KotoBridge's own adapters parse dialogue and perform translation. The Malie project path now automatically uses GARbro as a fallback reader, but automatic GARbro routing is not yet connected to every other engine adapter. GARbro-only Malie archive entries can be translated in the editor, but their game-patch export remains disabled until a matching KotoBridge writer is validated.
 
 GARbro reports whether an archive format has a writer, but that is not a guarantee that a particular archive can be safely repacked. Read-only formats remain read-only, and formats marked writable still require round-trip testing before KotoBridge enables translated archive rebuilding. Encrypted formats may also require a title-specific scheme or credentials. The optional GARbro helper targets .NET Framework 4.8; Windows systems without that framework runtime need it installed. See [the GARbro runtime integration note](docs/garbro-runtime-integration.md), [the source inventory note](docs/garbro-archive-inspector.md), and [the upstream notice](licenses/GARBRO-RUNTIME-NOTICE.md).
 
