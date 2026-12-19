@@ -90,10 +90,13 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             Vars = new List<VarItem>();
             for (int i = 0; i < count; i++)
             {
+                long lengthOffset = reader.BaseStream.Position;
                 var length = reader.ReadUInt32();
                 if ((length >> 24) != 0x80)
                 {
-                    throw new Exception();
+                    throw new InvalidDataException(
+                        $"Unsupported Malie variable-name length marker 0x{length:X8} at file offset 0x{lengthOffset:X}; " +
+                        "expected 0x80 in the high byte. This resource may use a different Malie VM variant or may not be an EXEC file.");
                 }
                 length &= 0x7fFFFFFF;
                 EnsureAvailable(reader, length, "variable name");
@@ -131,10 +134,13 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             Functions = new List<FunctionItem>();
             for (int i = 0; i < count; i++)
             {
+                long lengthOffset = reader.BaseStream.Position;
                 var length = reader.ReadUInt32();
                 if ((length >> 24) != 0x80)
                 {
-                    throw new Exception();
+                    throw new InvalidDataException(
+                        $"Unsupported Malie function-name length marker 0x{length:X8} at file offset 0x{lengthOffset:X}; " +
+                        "expected 0x80 in the high byte. This resource may use a different Malie VM variant or may not be an EXEC file.");
                 }
                 length &= 0x7FFFFFFF;
                 EnsureAvailable(reader, (long)length + 12, "function record");
@@ -161,10 +167,13 @@ namespace KotoBridge.EngineCore.Malie.MseLib
             Labels = new List<LabelItem>();
             for (int i = 0; i < count; i++)
             {
+                long lengthOffset = reader.BaseStream.Position;
                 var length = reader.ReadUInt32();
                 if ((length >> 24) != 0x80)
                 {
-                    throw new Exception();
+                    throw new InvalidDataException(
+                        $"Unsupported Malie label-name length marker 0x{length:X8} at file offset 0x{lengthOffset:X}; " +
+                        "expected 0x80 in the high byte. This resource may use a different Malie VM variant or may not be an EXEC file.");
                 }
 
                 length &= 0x7FFFFFFF;
