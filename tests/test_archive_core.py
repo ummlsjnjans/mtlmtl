@@ -41,7 +41,7 @@ def test_archive_core_extracts_only_selected_zip_entries(tmp_path: Path):
     archive = make_zip(
         tmp_path / "game.zip",
         {
-            "data/scenario/001.ks": b"*start\nこんにちは",
+            "data/scenario/001.ks": "*start\nこんにちは".encode("utf-8"),
             "voice/001.ogg": b"voice bytes",
         },
     )
@@ -52,8 +52,8 @@ def test_archive_core_extracts_only_selected_zip_entries(tmp_path: Path):
     )
 
     assert result["files_extracted"] == 1
-    assert result["total_bytes"] == len(b"*start\nこんにちは")
-    assert (output / "data" / "scenario" / "001.ks").read_bytes() == b"*start\nこんにちは"
+    assert result["total_bytes"] == len("*start\nこんにちは".encode("utf-8"))
+    assert (output / "data" / "scenario" / "001.ks").read_bytes() == "*start\nこんにちは".encode("utf-8")
     assert not (output / "voice" / "001.ogg").exists()
 
 
