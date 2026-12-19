@@ -261,6 +261,14 @@ class MalieAdapter(EngineAdapter):
             for index, (_size, relative, path) in enumerate(selected):
                 rows_path = workspace / f"probe-{index:04d}.jsonl"
                 try:
+                    v4_rows = malie_v4_slots.extract_file(path)
+                    if v4_rows is not None and v4_rows:
+                        found.append((relative, path))
+                        diagnostics.append(
+                            f"{relative}: accepted by the built-in Malie v4 UTF-16 slot reader "
+                            f"({len(v4_rows):,} validated text slots; source file left unchanged)."
+                        )
+                        continue
                     report = _run_host(["malie-extract", str(path), str(rows_path)])
                     rows = _read_jsonl(rows_path)
                     if report.get("rows") is not None and int(report["rows"]) != len(rows):
