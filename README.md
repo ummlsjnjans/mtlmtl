@@ -157,6 +157,9 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e .
+$env:PYO3_PYTHON = (Get-Command python).Source
+cargo build --release --manifest-path native/kotobridge-archive/Cargo.toml
+Copy-Item native/kotobridge-archive/target/release/_archive_native.dll src/kotobridge/_archive_native.pyd -Force
 dotnet publish native/KotoBridge.EngineHost/KotoBridge.EngineHost.csproj --configuration Release --runtime win-x64 --self-contained true --output native/KotoBridge.EngineHost/bin/Release/net10.0/win-x64/publish
 python -m kotobridge
 ```
