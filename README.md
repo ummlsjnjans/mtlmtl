@@ -6,7 +6,7 @@ KotoBridge has its own application, translation workflow, project format, engine
 
 KotoBridge edits game files and scripts. It is not an on-screen OCR translator.
 
-> Development build 0.3.16. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
+> Development build 0.3.17. Engine-format detection is not a promise that every game edition is compatible: packed, encrypted, modified, or unusual titles may need format-specific validation.
 
 ## What it does
 
@@ -109,7 +109,7 @@ For Camellia, set `"algorithm": "camellia"` and provide `"key"` as 52 unsigned 3
 
 ## GARbro archive support
 
-KotoBridge now bundles an out-of-process GARbro archive host built from the pinned MIT-licensed upstream source. It loads GARbro's `GameRes` and `ArcFormats` reader catalogue, so archive detection and directory parsing come from GARbro rather than a small hand-maintained signature table. The in-app **Browse archive contents** view can open a supported archive, show its validated format and internal entries, filter entry names, select likely script files, and extract selected entries without unpacking the entire archive.
+KotoBridge uses GARbro's pinned MIT-licensed archive-reader engine as an internal, headless backend. There is no separate GARbro application or second user interface; KotoBridge remains the only user-facing app. It loads GARbro's `GameRes` and `ArcFormats` reader catalogue, so archive detection and directory parsing come from GARbro rather than a small hand-maintained signature table. The in-app **Browse archive contents** view can open a supported archive, show its validated format and internal entries, filter entry names, select likely script files, and extract selected entries without unpacking the entire archive.
 
 The folder **Inspect archive formats** view remains a lightweight metadata scanner. Double-click a candidate to open it with the real GARbro readers. The searchable source-module catalogue is an inventory of upstream code, not a count of active runtime readers.
 
