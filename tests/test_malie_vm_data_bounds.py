@@ -59,7 +59,7 @@ def _run_extract(tmp_path: Path, payload: bytes) -> subprocess.CompletedProcess[
     if not host.is_file():
         pytest.skip("The bundled Windows EngineHost is available only in the Windows build workflow.")
 
-    source = tmp_path / "synthetic-malIE.exec"
+    source = tmp_path / "synthetic-malie.exec"
     rows = tmp_path / "rows.jsonl"
     source.write_bytes(payload)
     return subprocess.run(
@@ -85,3 +85,13 @@ def test_malie_vm_rejects_unterminated_utf16_string_inside_vm_data(tmp_path: Pat
 
     assert result.returncode != 0
     assert "no UTF-16 terminator inside the VM data region" in result.stdout + result.stderr
+
+
+def test_malie_vm_keeps_valid_vm_data_string_and_round_trip(tmp_path: Path) -> None:
+    vm_data = "安全なテスト文字列".encode("utf-16le") + b"\\x00\\x00"
+    result = _run_extract(tmp_path, _make_minimal_exec(vm_data, 0))
+
+    # The minimal fixture contains no dialogue/name/choice call, so extraction
+    # intentionally ends after the parser's original-byte round-trip succeeds.
+    assert result.returncode != 0
+    assert "parsed and round-tripped" in result.stdout + result.stderr
