@@ -34,6 +34,10 @@ A new provider should implement a narrow contract:
 
 GARbro is used as an upstream format-research reference only. Its reader runtime and GUI are not bundled or invoked. The reference inventory is metadata; it is not evidence that a corresponding KotoBridge provider exists.
 
+## Malie VM parsing boundary
+
+The Malie VM reader resolves bytecode string offsets only within the declared VM_DATA section. It rejects out-of-range offsets and strings without an in-region UTF-16 terminator; it does not scan into VM_CODE or the trailing dialogue string table. This validation applies to the already-supported VM layout and does not claim compatibility with other EXEC variants.
+
 ## Current limitation
 
 The Rust ZIP provider and the existing XP3/LIB/LIBU readers are the initial registry. Common proprietary containers such as .dat, .arc, .pak, .rpa, and .ypf are not automatically supported just because a source reference or extension hint exists. They need their own KotoBridge implementation and fixture tests.

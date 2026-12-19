@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — Malie VM read-boundary hardening
+
+- Restrict Malie VM string-pointer resolution to the declared VM_DATA region. Invalid pointers and missing UTF-16 terminators now fail with a bounded diagnostic instead of scanning into VM_CODE or trailing tables.
+- Preserve the original VM_DATA stream position after each string lookup, including when validation fails.
+- Keep the existing supported EXEC layout and byte-for-byte rebuild behavior unchanged.
+
 ## 0.4.0 — In-process ArchiveCore
 
 - Replaced the external GARbro helper/runtime with KotoBridge's own in-process ArchiveCore registry. No second archive application or console helper is bundled or launched.
