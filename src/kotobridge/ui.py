@@ -694,7 +694,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        heading = QLabel("Archive Inspector")
+        heading = QLabel("Archive Explorer")
         heading.setObjectName("dialogHeading")
         layout.addWidget(heading)
 
