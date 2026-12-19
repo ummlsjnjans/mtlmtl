@@ -657,6 +657,11 @@ class MalieAdapter(EngineAdapter):
         rows_path = workspace / f"exec-{file_index:04d}.jsonl"
         v4_rows = malie_v4_slots.extract_file(source_exec)
         if v4_rows is not None:
+            if locator_prefix[0] != "malie-vm" or len(locator_prefix) < 2:
+                raise ValueError(
+                    "The Malie v4 string-slot reader currently supports validated loose EXEC files only."
+                )
+            locator_prefix = ["malie-vm-v4", locator_prefix[1]]
             rows = v4_rows
             expected_rows = len(rows)
         else:
