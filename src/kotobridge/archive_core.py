@@ -369,7 +369,9 @@ def extract_selected(
 ) -> dict[str, Any]:
     """Extract only selected entries in-process; never launches another program."""
     path = _regular_archive(archive_path)
-    output = Path(output_folder).expanduser().resolve()
+    # Preserve the caller's path until _prepare_output has checked the final
+    # directory itself for a symlink. Resolving first would erase that evidence.
+    output = Path(output_folder).expanduser()
     try:
         with path.open("rb") as stream:
             signature = stream.read(16)
@@ -379,26 +381,27 @@ def extract_selected(
     # Dispatch from the actual header, not the extension, and avoid constructing
     # a full entry listing before selective extraction.
     if _zip_signature(path):
+        output = _prepare_output(output)
         if _archive_native is not None:
             try:
                 return _archive_native.extract_zip(str(path), str(output), list(entry_names))
             except Exception as exc:
                 raise ArchiveCoreError(f"Native ZIP extraction failed: {exc}") from exc
-        output = _prepare_output(output)
         return _extract_zip_stdlib(path, output, list(entry_names))
 
-    output = _prepare_output(output)
     if signature.startswith(XP3_MAGIC):
+        output = _prepare_output(output)
         archive = Xp3Archive.open(path)
         return _write_selected(output, list(entry_names), archive.read_entry)
 
     if signature.startswith((b"LIB\\0", b"LIBU")):
+        output = _prepare_output(output)
         archive = MalieArchive.open(path)
         return _write_selected(output, list(entry_names), archive.read_entry)
 
     raise ArchiveCoreError(
         "No extraction provider is registered for this archive. "
-        f"First 16 bytes: {signature.hex(' ') or '(empty)'}."
+        f"First 16 bytes: {signature.hex(' ') or '(empty)'}. "
     )
 
 
