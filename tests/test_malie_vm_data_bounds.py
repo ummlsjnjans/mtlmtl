@@ -88,7 +88,7 @@ def test_malie_vm_rejects_unterminated_utf16_string_inside_vm_data(tmp_path: Pat
 
 
 def test_malie_vm_keeps_valid_vm_data_string_and_round_trip(tmp_path: Path) -> None:
-    vm_data = "安全なテスト文字列".encode("utf-16le") + b"\\x00\\x00"
+    vm_data = "安全なテスト文字列".encode("utf-16le") + b"\x00\x00"
     result = _run_extract(tmp_path, _make_minimal_exec(vm_data, 0))
 
     # The minimal fixture contains no dialogue/name/choice call, so extraction
