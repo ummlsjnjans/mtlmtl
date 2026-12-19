@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — Malie v4 EXEC text-slot support
+
+- Added recognition for the observed Malie v4 EXEC envelope and its prefixed label records.
+- Added bounded UTF-16LE Japanese string-slot extraction so this EXEC variant can enter the translation editor without being misread as the older VM format.
+- Added fixed-offset in-place patching for translations that fit their original UTF-16 byte slots. Longer translations are rejected rather than resizing unknown VM structures.
+- Kept the older Malie VM parser path unchanged for previously supported EXEC variants.
+- The encrypted data1.dat/data5.dat containers supplied as references are not yet opened by this change; their title-specific archive encryption remains unvalidated.
+
 ## 0.4.0 — In-process ArchiveCore
 
 - Replaced the external GARbro helper/runtime with KotoBridge's own in-process ArchiveCore registry. No second archive application or console helper is bundled or launched.
