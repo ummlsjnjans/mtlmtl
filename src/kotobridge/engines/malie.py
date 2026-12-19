@@ -13,6 +13,7 @@ from kotobridge.engines.malie_libu import EncryptedMalieLibUArchive
 from kotobridge.engines.malie_camellia import profile_for_game
 from kotobridge.engines.malie_cipher import decrypt_malie_block
 from kotobridge.engines.malie_probe import inspect_malie_game_folder
+from kotobridge.engines import malie_v4_slots
 from kotobridge.engines.native_engine import _run_host
 from kotobridge.models import TranslationEntry
 
@@ -89,18 +90,29 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _validate_locator(entry: TranslationEntry) -> tuple[str, str, str | None, str, int, str | None]:
+def _validate_locator(
+    entry: TranslationEntry,
+) -> tuple[str, str, str | None, str, int, str | None, int | None, int | None]:
     locator = entry.locator or []
     if not locator:
         raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
 
-    if locator[0] == "malie-vm":
+    locator_type = locator[0]
+    offset: int | None = None
+    capacity: int | None = None
+    if locator_type == "malie-vm-v4":
+        if len(locator) < 6:
+            raise ValueError(f"Invalid Malie v4 string-slot locator for {entry.file}.")
+        resource_path, inner_path = locator[1], None
+        kind, index, offset, capacity = locator[2:6]
+        tag = None
+    elif locator_type == "malie-vm":
         if len(locator) < 4:
             raise ValueError(f"Invalid loose Malie EXEC locator for {entry.file}.")
         resource_path, inner_path = locator[1], None
         kind, index = locator[2], locator[3]
         tag = locator[4] if len(locator) > 4 else None
-    elif locator[0] in ("malie-vm-archive", "malie-vm-garbro-archive", "malie-vm-native-archive"):
+    elif locator_type in ("malie-vm-archive", "malie-vm-garbro-archive", "malie-vm-native-archive"):
         if len(locator) < 5:
             raise ValueError(f"Invalid archived Malie EXEC locator for {entry.file}.")
         resource_path, inner_path = locator[1], locator[2]
@@ -112,14 +124,24 @@ def _validate_locator(entry: TranslationEntry) -> tuple[str, str, str | None, st
     else:
         raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
 
-    if not isinstance(resource_path, str) or kind not in ("dialogue", "data"):
+    if not isinstance(resource_path, str) or kind not in ("dialogue", "data", "string_slot"):
         raise ValueError(f"Invalid Malie translation locator for {entry.file}.")
-    if not isinstance(index, int) or index < 0:
+    if isinstance(index, bool) or not isinstance(index, int) or index < 0:
         raise ValueError(f"Invalid Malie string index for {entry.file}.")
     if kind == "data" and tag not in ("Name", "Select"):
         raise ValueError(f"Unsupported Malie data-string role for {entry.file}.")
+    if kind == "string_slot":
+        if (
+            locator_type != "malie-vm-v4"
+            or isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+            or isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 2
+        ):
+            raise ValueError(f"Invalid Malie v4 string-slot byte range for {entry.file}.")
+    else:
+        offset = None
+        capacity = None
     _safe_relative_only(resource_path)
-    return str(locator[0]), resource_path, inner_path, kind, index, tag
+    return str(locator_type), resource_path, inner_path, kind, index, tag, offset, capacity
 
 
 def _read_archive_signature(path: Path) -> bytes:
@@ -633,9 +655,15 @@ class MalieAdapter(EngineAdapter):
         file_index: int,
     ) -> list[TranslationEntry]:
         rows_path = workspace / f"exec-{file_index:04d}.jsonl"
-        report = _run_host(["malie-extract", str(source_exec), str(rows_path)])
-        rows = _read_jsonl(rows_path)
-        if report.get("rows") is not None and int(report["rows"]) != len(rows):
+        v4_rows = malie_v4_slots.extract_file(source_exec)
+        if v4_rows is not None:
+            rows = v4_rows
+            expected_rows = len(rows)
+        else:
+            report = _run_host(["malie-extract", str(source_exec), str(rows_path)])
+            rows = _read_jsonl(rows_path)
+            expected_rows = report.get("rows")
+        if expected_rows is not None and int(expected_rows) != len(rows):
             raise ValueError("The Malie host row count did not match its JSONL output.")
 
         entries: list[TranslationEntry] = []
@@ -643,7 +671,8 @@ class MalieAdapter(EngineAdapter):
             kind, index, source = row.get("kind"), row.get("index"), row.get("source")
             context, tag = row.get("context") or "Malie script text", row.get("tag")
             if (
-                kind not in ("dialogue", "data") or not isinstance(index, int)
+                kind not in ("dialogue", "data", "string_slot")
+                or isinstance(index, bool) or not isinstance(index, int)
                 or index < 0 or not isinstance(source, str) or not source.strip()
             ):
                 raise ValueError(f"Malformed Malie extraction row {row_number + 1} in {resource_path}.")
@@ -652,6 +681,15 @@ class MalieAdapter(EngineAdapter):
                 if tag not in ("Name", "Select"):
                     raise ValueError(f"Unexpected Malie data-string role in {resource_path}.")
                 locator.append(tag)
+            elif kind == "string_slot":
+                offset, capacity = row.get("offset"), row.get("capacity")
+                if (
+                    isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+                    or isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 2
+                    or locator_prefix[0] != "malie-vm-v4"
+                ):
+                    raise ValueError(f"Malformed Malie v4 string-slot byte range in {resource_path}.")
+                locator.extend((offset, capacity))
             display_context = str(context)
             if exec_context:
                 display_context += " · " + exec_context
@@ -832,12 +870,12 @@ class MalieAdapter(EngineAdapter):
     @staticmethod
     def _write_translation_rows(
         rows_path: Path,
-        group: list[tuple[TranslationEntry, str, int, str | None]],
+        group: list[tuple[TranslationEntry, str, int, str | None, int | None, int | None]],
         resource_path: str,
     ) -> int:
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, int]] = set()
-        for entry, kind, index, tag in group:
+        for entry, kind, index, tag, offset, capacity in group:
             key = (kind, index)
             if key in seen:
                 raise ValueError(f"Duplicate Malie translation locator in {resource_path}: {key}.")
@@ -847,6 +885,9 @@ class MalieAdapter(EngineAdapter):
             }
             if tag is not None:
                 item["tag"] = tag
+            if kind == "string_slot":
+                item["offset"] = offset
+                item["capacity"] = capacity
             rows.append(item)
         rows_path.write_text(
             "".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n" for item in rows),
@@ -862,15 +903,19 @@ class MalieAdapter(EngineAdapter):
         if output.exists() and any(output.iterdir()):
             raise FileExistsError(f"Malie patch staging folder must be empty: {output}")
 
-        loose_groups: dict[str, list[tuple[TranslationEntry, str, int, str | None]]] = {}
-        archive_groups: dict[str, dict[str, list[tuple[TranslationEntry, str, int, str | None]]]] = {}
+        RowGroup = tuple[TranslationEntry, str, int, str | None, int | None, int | None]
+        loose_groups: dict[str, list[RowGroup]] = {}
+        v4_loose_groups: dict[str, list[RowGroup]] = {}
+        archive_groups: dict[str, dict[str, list[RowGroup]]] = {}
         for entry in entries:
             if not entry.target.strip():
                 continue
-            locator_type, resource_path, internal_path, kind, index, tag = _validate_locator(entry)
+            locator_type, resource_path, internal_path, kind, index, tag, offset, capacity = _validate_locator(entry)
             validate_protected_tokens(entry.source, entry.target)
-            item = (entry, kind, index, tag)
-            if locator_type == "malie-vm":
+            item: RowGroup = (entry, kind, index, tag, offset, capacity)
+            if locator_type == "malie-vm-v4":
+                v4_loose_groups.setdefault(resource_path, []).append(item)
+            elif locator_type == "malie-vm":
                 loose_groups.setdefault(resource_path, []).append(item)
             elif locator_type in ("malie-vm-garbro-archive", "malie-vm-native-archive"):
                 raise ValueError(
@@ -882,11 +927,11 @@ class MalieAdapter(EngineAdapter):
                 assert internal_path is not None
                 archive_groups.setdefault(resource_path, {}).setdefault(internal_path, []).append(item)
 
-        if not loose_groups and not archive_groups:
-            raise ValueError("There are no translated Malie dialogue, name, or choice rows to export.")
+        if not loose_groups and not v4_loose_groups and not archive_groups:
+            raise ValueError("There are no translated Malie rows to export.")
 
         available_loose = {relative: path for relative, path in self._exec_files(game_root)}
-        missing = sorted(set(loose_groups) - set(available_loose))
+        missing = sorted((set(loose_groups) | set(v4_loose_groups)) - set(available_loose))
         if missing:
             raise ValueError("The Malie loose EXEC file list changed since extraction: " + ", ".join(missing[:12]))
 
@@ -918,6 +963,26 @@ class MalieAdapter(EngineAdapter):
                     raise RuntimeError(f"The Malie host applied an unexpected number of rows for {relative}.")
                 if not output_path.is_file() or output_path.is_symlink():
                     raise RuntimeError(f"The Malie host did not create a regular staged EXEC file: {relative}.")
+                written.append(relative)
+
+            for file_index, (relative, group) in enumerate(sorted(v4_loose_groups.items())):
+                source_path = _safe_game_file(game_root, relative)
+                output_path = output.joinpath(*PurePosixPath(relative).parts)
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                rows = [
+                    {
+                        "kind": kind,
+                        "index": index,
+                        "source": entry.source,
+                        "target": entry.target,
+                        "offset": offset,
+                        "capacity": capacity,
+                    }
+                    for entry, kind, index, _tag, offset, capacity in group
+                ]
+                patched = malie_v4_slots.patch_file(source_path, output_path, rows)
+                if patched != len(rows):
+                    raise RuntimeError(f"KotoBridge patched an unexpected number of Malie v4 slots for {relative}.")
                 written.append(relative)
 
             for archive_index, (archive_relative, internal_groups) in enumerate(sorted(archive_groups.items())):
