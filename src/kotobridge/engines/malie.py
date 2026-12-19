@@ -137,14 +137,29 @@ class MalieAdapter(EngineAdapter):
 
     engine_id = "malie"
     display_name = "Malie System"
+    _pending_inspection: tuple[Path, Any] | None = None
 
     @classmethod
     def detect(cls, root: Path) -> bool:
-        return inspect_malie_game_folder(root).engine == "Malie System"
+        resolved = root.expanduser().resolve()
+        inspection = inspect_malie_game_folder(resolved)
+        # Project creation immediately follows detection. Carry the inventory
+        # across that boundary so a large game's data tree is not walked again.
+        cls._pending_inspection = (resolved, inspection)
+        return inspection.engine == "Malie System"
+
+    @classmethod
+    def _take_inspection(cls, root: Path):
+        pending = cls._pending_inspection
+        cls._pending_inspection = None
+        if pending is not None and pending[0] == root:
+            return pending[1]
+        return inspect_malie_game_folder(root)
 
     @staticmethod
-    def _exec_files(root: Path) -> list[tuple[str, Path]]:
-        info = inspect_malie_game_folder(root)
+    def _exec_files(root: Path, info: Any | None = None) -> list[tuple[str, Path]]:
+        if info is None:
+            info = inspect_malie_game_folder(root)
         found: list[tuple[str, Path]] = []
         seen: set[str] = set()
         for relative in info.loose_exec_files or []:
@@ -643,11 +658,11 @@ class MalieAdapter(EngineAdapter):
 
     def extract(self, root: Path) -> list[TranslationEntry]:
         game_root = root.expanduser().resolve()
-        inspection = inspect_malie_game_folder(game_root)
+        inspection = self._take_inspection(game_root)
         if inspection.engine != "Malie System":
             raise ValueError("The selected folder does not appear to contain a Malie System game.")
 
-        loose_execs = self._exec_files(game_root)
+        loose_execs = self._exec_files(game_root, inspection)
         profile_scan_details: list[str] = []
         raw_exec_probe_details: list[str] = []
         garbro_scan_details: list[str] = []

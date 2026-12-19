@@ -30,6 +30,7 @@ def test_inspect_archive_uses_structured_garbro_response(tmp_path: Path, monkeyp
     }
 
     def fake_run(command, **kwargs):
+        assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         return subprocess.CompletedProcess(command, 0, json.dumps(expected), "")
 
     monkeypatch.setattr(garbro.subprocess, "run", fake_run)
@@ -47,6 +48,7 @@ def test_extract_selected_writes_a_manifest_and_cleans_it_up(tmp_path: Path, mon
     seen_manifest = {}
 
     def fake_run(command, **kwargs):
+        assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         manifest = Path(command[4])
         seen_manifest["path"] = manifest
         seen_manifest["names"] = json.loads(manifest.read_text(encoding="utf-8"))

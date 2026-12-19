@@ -72,6 +72,20 @@ def test_malie_extracts_dialogue_names_and_choices_with_context(tmp_path: Path, 
     assert entries[2].locator[-1] == "Select"
 
 
+
+def test_malie_exec_file_listing_reuses_existing_inventory(tmp_path: Path, monkeypatch):
+    root = make_game(tmp_path)
+    info = fake_inspection(root)
+
+    def unexpected_rescan(_folder):
+        raise AssertionError("An existing Malie inventory should be reused.")
+
+    monkeypatch.setattr("kotobridge.engines.malie.inspect_malie_game_folder", unexpected_rescan)
+    files = MalieAdapter._exec_files(root, info)
+
+    assert len(files) == 1
+    assert files[0][0] == "data/system/exec.dat"
+
 def test_malie_stages_only_changed_exec_and_leaves_original_untouched(tmp_path: Path, monkeypatch):
     root = make_game(tmp_path)
     monkeypatch.setattr(

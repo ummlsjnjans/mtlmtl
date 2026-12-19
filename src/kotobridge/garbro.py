@@ -59,6 +59,7 @@ def _run(arguments: Sequence[str], *, timeout: int = DEFAULT_TIMEOUT_SECONDS) ->
             errors="replace",
             timeout=timeout,
             check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired as exc:
         raise GarbroError(f"GARbro did not finish the operation within {timeout} seconds.") from exc

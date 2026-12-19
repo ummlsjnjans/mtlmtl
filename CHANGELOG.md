@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.17 — Malie diagnostics and hidden archive runtime
+
+- Replaced generic Malie VM parser exceptions with precise table, offset, and invalid-marker diagnostics. Unsupported EXEC variants are now distinguishable from unreadable archive entries.
+- Suppressed GARbro helper console windows when called from the KotoBridge desktop app; GARbro remains an internal archive-reader backend, not a second user-facing application.
+- Reused Malie executable/resource inventory between engine detection and project extraction, avoiding repeated recursive scans of large game folders.
+- Switched Malie resource inventory to a streaming directory walk to reduce scan overhead.
+- Added regression tests for hidden helper launches and inventory reuse.
+
 ## 0.3.16 — GARbro-backed Malie project creation
 
 - Connected the bundled GARbro archive readers to Malie project creation instead of limiting GARbro to manual archive browsing.

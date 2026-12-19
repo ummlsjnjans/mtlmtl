@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import os
 import struct
 from typing import Any
 
@@ -264,37 +265,40 @@ def inspect_malie_game_folder(folder: Path) -> MalieGameInspection:
         while pending and visited_files < maximum_files:
             directory, depth = pending.pop()
             try:
-                children = sorted(directory.iterdir(), key=lambda item: item.name.casefold())
+                with os.scandir(directory) as children:
+                    for child in children:
+                        try:
+                            if child.is_symlink():
+                                continue
+                            item = Path(child.path)
+                            if child.is_dir(follow_symlinks=False):
+                                if depth < maximum_depth:
+                                    pending.append((item, depth + 1))
+                                continue
+                            if not child.is_file(follow_symlinks=False):
+                                continue
+                        except OSError:
+                            continue
+
+                        visited_files += 1
+                        add_archive_candidate(item)
+                        add_resource_candidate(item)
+                        if item.name.casefold().startswith("exec"):
+                            rel_name = _safe_rel(root, item)
+                            if rel_name not in result.loose_exec_files:
+                                result.loose_exec_files.append(rel_name)
+
+                        if visited_files >= maximum_files:
+                            result.notes.append(
+                                f"Resource inventory stopped after the {maximum_files:,}-file safety limit."
+                            )
+                            break
             except OSError as exc:
                 result.notes.append(f"Could not inspect resource directory {_safe_rel(root, directory)}: {exc}")
-                continue
 
-            for item in children:
-                if item.is_symlink():
-                    continue
-                try:
-                    if item.is_dir():
-                        if depth < maximum_depth:
-                            pending.append((item, depth + 1))
-                        continue
-                    if not item.is_file():
-                        continue
-                except OSError:
-                    continue
-
-                visited_files += 1
-                add_archive_candidate(item)
-                add_resource_candidate(item)
-                if item.name.casefold().startswith("exec"):
-                    rel_name = _safe_rel(root, item)
-                    if rel_name not in result.loose_exec_files:
-                        result.loose_exec_files.append(rel_name)
-
-                if visited_files >= maximum_files:
-                    result.notes.append(
-                        f"Resource inventory stopped after the {maximum_files:,}-file safety limit."
-                    )
-                    break
+    result.data_archives.sort(key=str.casefold)
+    result.resource_candidates.sort(key=str.casefold)
+    result.loose_exec_files.sort(key=str.casefold)
 
     for name in ("kDays.dll", "maliegdf.dll", "maliesetup.dll", "malie.ini", "as.ini"):
         item = root / name
