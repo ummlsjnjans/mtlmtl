@@ -221,31 +221,47 @@ def _write_selected(
     if len({name.casefold() for name in normalized}) != len(normalized):
         raise ArchiveCoreError("The selected list contains duplicate archive entry names.")
 
-    written = []
+    written: list[dict[str, Any]] = []
+    created_paths: list[Path] = []
     total_bytes = 0
-    for name in normalized:
-        relative = PurePosixPath(name)
-        destination = output_root.joinpath(*relative.parts)
-        current = output_root
-        for part in relative.parts[:-1]:
-            current = current / part
-            if current.exists() and (current.is_symlink() or not current.is_dir()):
-                raise ArchiveCoreError(f"Extraction path traverses an unsafe directory: {name}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.is_symlink() or destination.exists():
-            raise ArchiveCoreError(f"Extraction destination already exists: {name}")
-        try:
-            data = reader(name)
-        except Exception as exc:
-            raise ArchiveCoreError(f"Could not read {name}: {exc}") from exc
-        if len(data) > MAX_ENTRY_BYTES:
-            raise ArchiveCoreError(f"Selected entry exceeds the 1-GiB safety limit: {name}")
-        total_bytes += len(data)
-        if total_bytes > MAX_TOTAL_BYTES:
-            raise ArchiveCoreError("Selected extraction exceeds the 16-GiB total safety limit.")
-        with destination.open("xb") as stream:
-            stream.write(data)
-        written.append({"name": name, "output": name, "bytes": len(data)})
+    try:
+        for name in normalized:
+            relative = PurePosixPath(name)
+            destination = output_root.joinpath(*relative.parts)
+            current = output_root
+            for part in relative.parts[:-1]:
+                current = current / part
+                if current.exists():
+                    if current.is_symlink() or not current.is_dir():
+                        raise ArchiveCoreError(f"Extraction path traverses an unsafe directory: {name}")
+                else:
+                    current.mkdir()
+            if destination.is_symlink() or destination.exists():
+                raise ArchiveCoreError(f"Extraction destination already exists: {name}")
+
+            try:
+                data = reader(name)
+            except Exception as exc:
+                raise ArchiveCoreError(f"Could not read {name}: {exc}") from exc
+            if len(data) > MAX_ENTRY_BYTES:
+                raise ArchiveCoreError(f"Selected entry exceeds the 1-GiB safety limit: {name}")
+            total_bytes += len(data)
+            if total_bytes > MAX_TOTAL_BYTES:
+                raise ArchiveCoreError("Selected extraction exceeds the 16-GiB total safety limit.")
+
+            with destination.open("xb") as stream:
+                created_paths.append(destination)
+                stream.write(data)
+            written.append({"name": name, "output": name, "bytes": len(data)})
+    except Exception as exc:
+        for created in reversed(created_paths):
+            try:
+                created.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if isinstance(exc, ArchiveCoreError):
+            raise
+        raise ArchiveCoreError(f"Archive extraction failed: {exc}") from exc
 
     return {
         "success": True,
