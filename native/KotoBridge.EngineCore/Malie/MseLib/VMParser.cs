@@ -198,17 +198,49 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         }
         private string ReadString(BinaryReader reader)
         {
-            var start = reader.BaseStream.Position;
-            while (reader.ReadUInt16() != 0)
+            // Bytecode string pointers are relative to VM_DATA. Never let a
+            // malformed pointer or missing terminator scan into VM_CODE or
+            // the trailing dialogue-string table.
+            var stream = reader.BaseStream;
+            long dataStart = VMDataOffset;
+            long dataEnd = dataStart + VMDataLength;
+            long start = stream.Position;
+            if (start < dataStart || start >= dataEnd || dataEnd - start < sizeof(ushort))
             {
+                throw new InvalidDataException(
+                    $"Malie VM string pointer 0x{start:X} is outside the VM data region " +
+                    $"(0x{dataStart:X}–0x{dataEnd:X}).");
             }
-            var end = reader.BaseStream.Position;
-            reader.BaseStream.Position = start;
-            var length = (int)(end - start);
-            var bytes = reader.ReadBytes(length);
+
+            bool terminated = false;
+            while (stream.Position <= dataEnd - sizeof(ushort))
+            {
+                if (reader.ReadUInt16() == 0)
+                {
+                    terminated = true;
+                    break;
+                }
+            }
+            if (!terminated)
+            {
+                throw new InvalidDataException(
+                    $"Malie VM string at 0x{start:X} has no UTF-16 terminator inside the VM data region.");
+            }
+
+            long end = stream.Position;
+            long length = end - start;
+            if (length > int.MaxValue)
+                throw new InvalidDataException("A Malie VM string exceeds the supported length.");
+            stream.Position = start;
+            var bytes = reader.ReadBytes((int)length);
+            if (bytes.Length != (int)length)
+                throw new InvalidDataException("A Malie VM string is truncated.");
+
             var text = Encoding.Unicode.GetString(bytes).TrimEnd('\0');
             if (text == "\a\f1")
             {
+                if (stream.Position >= dataEnd)
+                    throw new InvalidDataException("A Malie VM [NAME] marker has no following name string.");
                 text = "[NAME]" + ReadString(reader);
             }
             return text;
@@ -275,19 +307,36 @@ namespace KotoBridge.EngineCore.Malie.MseLib
         }
         private StringItem ReadDataString(BinaryReader reader, uint offset)
         {
+            long dataStart = VMDataOffset;
+            long dataEnd = dataStart + VMDataLength;
+            if (offset < dataStart || offset >= dataEnd)
+            {
+                throw new InvalidDataException(
+                    $"Malie VM string offset 0x{offset:X} is outside the VM data region " +
+                    $"(0x{dataStart:X}–0x{dataEnd:X}).");
+            }
+
             var localOffset = offset - VMDataOffset;
             if (DataStringsByOffset.TryGetValue(localOffset, out var value))
             {
                 return value;
             }
-            var save_offset = reader.BaseStream.Position;
-            reader.BaseStream.Position = offset;
-            var str = ReadString(reader);
-            var stringItem = new StringItem(str, localOffset);
-            reader.BaseStream.Position = save_offset;
-            DataStringsByOffset.Add(localOffset, stringItem);
-            DataStrings.Add(stringItem);
-            return stringItem;
+
+            var stream = reader.BaseStream;
+            long savedPosition = stream.Position;
+            try
+            {
+                stream.Position = offset;
+                var str = ReadString(reader);
+                var stringItem = new StringItem(str, localOffset);
+                DataStringsByOffset.Add(localOffset, stringItem);
+                DataStrings.Add(stringItem);
+                return stringItem;
+            }
+            finally
+            {
+                stream.Position = savedPosition;
+            }
         }
         private static Dictionary<CommandType, string> CommandName = new Dictionary<CommandType, string>
         {
