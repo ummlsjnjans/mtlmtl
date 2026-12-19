@@ -1,0 +1,14 @@
+[package]
+name = "kotobridge-archive"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "In-process archive readers for KotoBridge"
+
+[lib]
+name = "_archive_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.21.2", features = ["extension-module"] }
+zip = { version = "2.2.2", default-features = false, features = ["deflate"] }
